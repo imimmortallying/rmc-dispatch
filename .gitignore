@@ -1,0 +1,17 @@
+# Системный мусор ОС
+.DS_Store
+Thumbs.db
+
+# Локальные конфиги баз данных и клиентов
+.dbeaver/
+*.sql.bak
+
+# Логи и переменные окружения
+*.log
+.env
+.env.local
+
+# Будущие зависимости (Node.js/Python)
+node_modules/
+__pycache__/
+.venv/
