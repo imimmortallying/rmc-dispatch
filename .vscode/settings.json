@@ -1,0 +1,11 @@
+{
+    "[sql]": {
+        "editor.defaultFormatter": "sqlfluff.vscode-sqlfluff",
+        "editor.formatOnSave": true,
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+    },
+    "sqlfluff.config": "${workspaceFolder}/.sqlfluff",
+    "sqlfluff.format.enabled": true,
+    "sqlfluff.lintOnSave": true
+}
