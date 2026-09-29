@@ -1,0 +1,16 @@
+{
+  "name": "rmc-dispatch",
+  "version": "1.0.0",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "lint:sql": "sqlfluff lint migrations/",
+    "fix:sql": "sqlfluff fix migrations/ --force"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": ""
+}
