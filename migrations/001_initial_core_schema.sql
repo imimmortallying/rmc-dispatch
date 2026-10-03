@@ -88,55 +88,84 @@ CREATE TABLE pour_jobs (
 );
 
 CREATE TABLE trips (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    pour_job_id BIGINT NOT NULL REFERENCES pour_jobs (id),
-    vehicle_id BIGINT NULL REFERENCES vehicles (id),
+    id BIGINT NOT NULL GENERATED ALWAYS AS IDENTITY (INCREMENT 1 MINVALUE 1 MAXVALUE 9223372036854775807 CACHE 1),
+    pour_job_id BIGINT NOT NULL,
+    vehicle_id BIGINT,
 
-    planned_volume_m3 NUMERIC(3, 1) NOT NULL
-    CHECK (planned_volume_m3 IN (2.0, 4.0, 6.0, 8.0)),
-    loaded_volume_m3 NUMERIC(3, 1) NULL
-    CHECK (loaded_volume_m3 IS null OR (
-        loaded_volume_m3 IN (2.0, 4.0, 6.0, 8.0)
-        AND loaded_volume_m3 <= planned_volume_m3
-    )),
-
-    status TEXT NOT NULL DEFAULT 'PLANNED'
-    CHECK (status IN (
-        'PLANNED',
-        'LOADING',
-        'IN_TRANSIT_TO_SITE',
-        'ARRIVED_AT_SITE',
-        'UNLOADING',
-        'RETURNING',
-        'COMPLETED',
-        'CANCELLED',
-        'FAILED'
-    )),
-
-    fail_reason TEXT NULL,
+    -- Объёмы и состояние рейса
+    planned_volume_m3 NUMERIC(3, 1) NOT NULL,
+    loaded_volume_m3 NUMERIC(3, 1),
+    status TEXT COLLATE pg_catalog."default" NOT NULL DEFAULT 'PLANNED'::TEXT,
+    fail_reason TEXT COLLATE pg_catalog."default",
 
     -- Плановые границы
-    planned_loading_start_at TIMESTAMPTZ NOT NULL,
-    planned_site_arrival_at TIMESTAMPTZ NOT NULL,
+    planned_loading_start_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    planned_site_arrival_at TIMESTAMP WITH TIME ZONE NOT NULL,
 
     -- Динамический прогноз
-    eta_to_site_at TIMESTAMPTZ NULL,
+    eta_to_site_at TIMESTAMP WITH TIME ZONE,
 
     -- Фактические отметки исполнения
-    actual_loading_start_at TIMESTAMPTZ NULL,
-    actual_departure_at TIMESTAMPTZ NULL,
-    actual_site_arrival_at TIMESTAMPTZ NULL,
-    actual_unload_start_at TIMESTAMPTZ NULL,
-    actual_unload_end_at TIMESTAMPTZ NULL,
-    finished_at TIMESTAMPTZ NULL,
+    actual_loading_start_at TIMESTAMP WITH TIME ZONE,
+    actual_departure_at TIMESTAMP WITH TIME ZONE,
+    actual_site_arrival_at TIMESTAMP WITH TIME ZONE,
+    actual_unload_start_at TIMESTAMP WITH TIME ZONE,
+    actual_unload_end_at TIMESTAMP WITH TIME ZONE,
+    finished_at TIMESTAMP WITH TIME ZONE,
 
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
-    CONSTRAINT trip_fail_reason_check CHECK (
-        status != 'FAILED' OR fail_reason IS NOT null
+    -- Ключи и связи
+    CONSTRAINT trips_pkey PRIMARY KEY (id),
+    CONSTRAINT trips_pour_job_id_fkey FOREIGN KEY (pour_job_id)
+    REFERENCES public.pour_jobs (id) MATCH SIMPLE
+    ON UPDATE NO ACTION
+    ON DELETE NO ACTION,
+    CONSTRAINT trips_vehicle_id_fkey FOREIGN KEY (vehicle_id)
+    REFERENCES public.vehicles (id) MATCH SIMPLE
+    ON UPDATE NO ACTION
+    ON DELETE NO ACTION,
+
+    -- Ограничения объёмов и состояний
+    CONSTRAINT trips_planned_volume_m3_check CHECK (planned_volume_m3 = any(ARRAY[2.0, 4.0, 6.0, 8.0])),
+    CONSTRAINT trips_check CHECK (
+        loaded_volume_m3 IS null
+        OR (loaded_volume_m3 = any(ARRAY[2.0, 4.0, 6.0, 8.0])) AND loaded_volume_m3 <= planned_volume_m3
     ),
+    CONSTRAINT trips_status_check CHECK (
+        status
+        = any(
+            ARRAY[
+                'PLANNED'::TEXT,
+                'LOADING'::TEXT,
+                'IN_TRANSIT_TO_SITE'::TEXT,
+                'ARRIVED_AT_SITE'::TEXT,
+                'UNLOADING'::TEXT,
+                'RETURNING'::TEXT,
+                'COMPLETED'::TEXT,
+                'CANCELLED'::TEXT,
+                'FAILED'::TEXT
+            ]
+        )
+    ),
+    CONSTRAINT trip_fail_reason_check CHECK (status != 'FAILED'::TEXT OR fail_reason IS NOT null),
     CONSTRAINT trip_vehicle_assigned_on_execution_check CHECK (
-        status = 'PLANNED' OR status = 'CANCELLED' OR vehicle_id IS NOT null
+        status = 'PLANNED'::TEXT OR status = 'CANCELLED'::TEXT OR vehicle_id IS NOT null
+    ),
+    CONSTRAINT trips_loaded_volume_m3_check CHECK (
+        (
+            status
+            != all(
+                ARRAY[
+                    'IN_TRANSIT_TO_SITE'::TEXT,
+                    'ARRIVED_AT_SITE'::TEXT,
+                    'UNLOADING'::TEXT,
+                    'RETURNING'::TEXT,
+                    'COMPLETED'::TEXT
+                ]
+            )
+        )
+        OR loaded_volume_m3 IS NOT null
     )
 );
 
