@@ -169,4 +169,9 @@ CREATE TABLE trips (
     )
 );
 
+-- Инвариант БД
+CREATE UNIQUE INDEX only_one_active_loading_trip_idx
+ON trips ((status))
+WHERE status = 'LOADING';
+
 COMMIT;
