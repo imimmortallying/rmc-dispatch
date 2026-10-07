@@ -13,5 +13,6 @@ Thumbs.db
 
 # Будущие зависимости (Node.js/Python)
 node_modules/
+dist/
 __pycache__/
 .venv/
