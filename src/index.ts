@@ -8,6 +8,8 @@ const app = Fastify({
 
 app.register(dbConnector);
 app.register(routes);
+// глобальный обработчик
+// app.setErrorHandler
 
 app.listen({ port: 3000 }, function (err, address) {
     if (err) {
