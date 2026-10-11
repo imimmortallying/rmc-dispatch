@@ -1,152 +1,139 @@
 import type { FastifyInstance } from "fastify";
-import { DatabaseError } from "pg";
+import { DatabaseError, Pool, type PoolClient } from "pg";
 import { API_ERRORS } from "./errors.js";
+import {
+    assignVehicleQuery,
+    selectAssignedVehicle,
+    selectAvailableVehicle,
+    selectTripById,
+} from "./trips.repository.js";
 
 interface IAssignVehicleToTripRequest {
     trip_id: string;
 }
-// AND NOT EXISTS (
-//  тут сделать задержку во время поиска автомобиля
-// во время которой во второй вкладке назначить автомобиль на активный рейс
-const selectVehicleForTripSql = `
-   SELECT v.id
-   FROM vehicles v
-   WHERE v.vehicle_status = 'operational'
-     AND NOT EXISTS (
-         SELECT t.id
-         FROM trips t
-         WHERE t.vehicle_id = v.id
-           AND t.status IN (
-               'PLANNED', 'LOADING', 'IN_TRANSIT_TO_SITE',
-               'ARRIVED_AT_SITE', 'UNLOADING', 'RETURNING'
-           )
-     )
-   ORDER BY v.id
-   LIMIT 1
-   FOR UPDATE SKIP LOCKED;
-   `;
 
-const selectFoundVehicleSql = `
-   SELECT id
-   FROM trips
-   WHERE vehicle_id = $1
-     AND status IN (
-         'PLANNED', 'LOADING', 'IN_TRANSIT_TO_SITE',
-         'ARRIVED_AT_SITE', 'UNLOADING', 'RETURNING'
-     );
-     `;
+type result =
+    | {
+          result: "success";
+          tripId: string;
+          vehicleId: string;
+      }
+    | { result: "failure"; error: keyof typeof API_ERRORS };
 
-const assignVehicleSql = `
-   UPDATE trips
-   SET vehicle_id = $1
-   WHERE id = $2;
-   `;
+const processVehicleAssignment = async (
+    pool: Pool,
+    tripId: string,
+): Promise<result> => {
+    let leftTries = 2;
+
+    while (leftTries > 0) {
+        const client = await pool.connect();
+
+        try {
+            await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+
+            // 1. Проверяем сам рейс
+            const tripQuery = await selectTripById(client, tripId);
+
+            if (tripQuery.rowCount === 0) {
+                await client.query("ROLLBACK");
+                return {
+                    result: "failure",
+                    error: API_ERRORS.NO_TRIP_FOUND.code,
+                };
+            }
+
+            // todo не забыть типизацию
+            if (tripQuery.rows[0].vehicle_id) {
+                await client.query("ROLLBACK");
+                return {
+                    result: "failure",
+                    error: API_ERRORS.TRIP_ALREADY_ASSIGNED.code,
+                };
+            }
+
+            //2. поиск подходящего автомобиля
+            // как правильно назвать? Какой суффикс?
+            const availableVehicleQuery = await selectAvailableVehicle(client);
+
+            const vehicleId = availableVehicleQuery.rows[0]?.id;
+
+            if (availableVehicleQuery.rowCount === 0) {
+                await client.query("ROLLBACK");
+                return {
+                    result: "failure",
+                    error: API_ERRORS.NO_AVAILABLE_VEHICLE.code,
+                };
+            }
+
+            // тут нужно проверить id автомобиля из availableVehicleQuery
+
+            // Проверка найденного автомобиля, если он оказался недоступным для текущего рейса
+            // 3. т.к. пока происходил поиск автомобиля, он не был заблокирован, а когда нашелся, его уже назначили на другой рейс
+            const isVehicleAlreadyAssignedQuery = await selectAssignedVehicle(
+                client,
+                vehicleId,
+            );
+
+            if (
+                isVehicleAlreadyAssignedQuery.rowCount &&
+                isVehicleAlreadyAssignedQuery.rowCount > 0
+            ) {
+                // выносить? Но где хранить?
+                await client.query("ROLLBACK");
+                leftTries = leftTries - 1;
+                continue;
+            }
+
+            await assignVehicleQuery(client, vehicleId, tripId);
+
+            await client.query("COMMIT");
+            return {
+                result: "success",
+                tripId,
+                vehicleId,
+            };
+        } catch (error) {
+            await client.query("ROLLBACK");
+            return {
+                result: "failure",
+                error: API_ERRORS.NO_AVAILABLE_VEHICLE.code,
+            };
+            // throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    return {
+        result: "failure",
+        error: API_ERRORS.NO_AVAILABLE_VEHICLE.code,
+    };
+};
 
 async function routes(fastify: FastifyInstance) {
     fastify.post<{ Body: IAssignVehicleToTripRequest }>(
         "/trips/assign",
         async function (req, reply) {
-            let leftTries = 2;
-
             const tripId = req.body.trip_id;
+            const pool = await fastify.pg.pool;
 
-            async function assignVehicle() {
-                const client = await fastify.pg.connect();
+            const result = await processVehicleAssignment(pool, tripId);
 
-                try {
-                    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+            if (result.result === "failure") {
+                const error = API_ERRORS[result.error];
 
-                    // 1. Проверяем сам рейс
-                    const tripQuery = await client.query(
-                        "SELECT id, vehicle_id FROM trips where id = $1 AND status = 'PLANNED' FOR UPDATE",
-                        [tripId],
-                    );
-
-                    if (tripQuery.rowCount === 0) {
-                        await client.query("ROLLBACK");
-                        reply.send(API_ERRORS.NO_TRIP_FOUND);
-                        return "failure";
-                    }
-
-                    if (tripQuery.rows[0].vehicle_id) {
-                        await client.query("ROLLBACK");
-                        reply.send(API_ERRORS.TRIP_ALREADY_ASSIGNED);
-                        return "failure";
-                    }
-
-                    //2. поиск подходящего автомобиля
-                    const availableVehicleQuery = await client.query(
-                        selectVehicleForTripSql,
-                    );
-
-                    const vehicleId = availableVehicleQuery.rows[0]?.id;
-                    req.log.info(
-                        { rowCount: availableVehicleQuery.rowCount, vehicleId },
-                        "found vehicle",
-                    );
-
-                    if (availableVehicleQuery.rowCount === 0) {
-                        reply.send(API_ERRORS.NO_AVAILABLE_VEHICLE);
-                        await client.query("ROLLBACK");
-                        return "failure";
-                    }
-
-                    // тут нужно проверить id автомобиля из availableVehicleQuery
-
-                    // Проверка найденного автомобиля, если он оказался недоступным для текущего рейса
-                    // 3. т.к. пока происходил поиск автомобиля, он не был заблокирован, а когда нашелся, его уже назначили на другой рейс
-                    const isVehicleAlreadyAssignedQuery = await client.query(
-                        // нужен ts для rows[]
-                        selectFoundVehicleSql,
-                        // всегда массив?
-                        [vehicleId],
-                    );
-
-                    req.log.info(
-                        { rowCount: isVehicleAlreadyAssignedQuery.rowCount },
-                        "re-examination",
-                    );
-
-                    if (
-                        isVehicleAlreadyAssignedQuery.rowCount &&
-                        isVehicleAlreadyAssignedQuery.rowCount > 0
-                    ) {
-                        await client.query("ROLLBACK");
-                        leftTries = leftTries - 1;
-                        return "retry";
-                    }
-
-                    await client.query(assignVehicleSql, [vehicleId, tripId]);
-
-                    await client.query("COMMIT");
-                    // успешно возвращаем
-                    reply.send({
-                        statusCode: 200,
-                        trip_id: tripId,
-                        vehicle_id: vehicleId,
-                    });
-                    return "success";
-                } catch (error) {
-                    await client.query("ROLLBACK");
-                    return "failure";
-                    // throw error;
-                } finally {
-                    client.release();
-                }
+                return reply.code(error.statusCode).send({
+                    code: error.code,
+                    message: error.message,
+                });
+            } else {
+                reply.send({
+                    statusCode: 200,
+                    tripId: result.tripId,
+                    vehicleId: result.vehicleId,
+                });
             }
-
-            while (leftTries > 0) {
-                const result = await assignVehicle();
-
-                if (result === "success" || result === "failure") {
-                    break;
-                }
-            }
-
-            if (leftTries === 0) {
-                reply.send(API_ERRORS.NOT_SUCCESSFUL);
-            }
-            return;
         },
     );
 }

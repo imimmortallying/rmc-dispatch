@@ -14,9 +14,4 @@ export const API_ERRORS = {
         message: "Рейс с таким id не найден",
         statusCode: 404,
     },
-    NOT_SUCCESSFUL: {
-        code: "NOT_SUCCESSFUL",
-        message: "Не удалось назначить автомобиль, повторите попытку",
-        statusCode: 404,
-    },
 } as const;
