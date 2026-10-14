@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import {
     API_ERRORS,
     type AssignmentFailureBody,
@@ -44,11 +44,26 @@ export class AssignmentOutcomeUnknownError extends Error {
     }
 }
 
+export class RollbackError extends Error {
+    constructor(cause: unknown) {
+        super("Ошибка операции и последующего отката", { cause });
+        this.name = "RollbackError";
+    }
+}
+
 interface IReply {
     200: IAssignVehicleToTripResponse;
     "4xx": AssignmentFailureBody | ValidationErrorBody;
     "5xx": ServerErrorBody;
 }
+
+const rollback = async (client: PoolClient) => {
+    try {
+        await client.query("ROLLBACK");
+    } catch (rollbackError) {
+        throw new RollbackError(rollbackError);
+    }
+};
 
 const processVehicleAssignment = async (
     pool: Pool,
@@ -76,7 +91,7 @@ const processVehicleAssignment = async (
             const tripQuery = await selectTripById(client, tripId);
 
             if (tripQuery.rowCount === 0) {
-                await client.query("ROLLBACK");
+                await rollback(client);
                 return {
                     result: "failure",
                     code: "NO_TRIP_FOUND",
@@ -85,7 +100,7 @@ const processVehicleAssignment = async (
 
             // todo не забыть типизацию
             if (tripQuery.rows[0].vehicle_id) {
-                await client.query("ROLLBACK");
+                await rollback(client);
                 return {
                     result: "failure",
                     code: "TRIP_ALREADY_ASSIGNED",
@@ -99,14 +114,12 @@ const processVehicleAssignment = async (
             const vehicleId = availableVehicleQuery.rows[0]?.id;
 
             if (availableVehicleQuery.rowCount === 0) {
-                await client.query("ROLLBACK");
+                await rollback(client);
                 return {
                     result: "failure",
                     code: "NO_AVAILABLE_VEHICLE",
                 };
             }
-
-            // тут нужно проверить id автомобиля из availableVehicleQuery
 
             // Проверка найденного автомобиля, если он оказался недоступным для текущего рейса
             // 3. т.к. пока происходил поиск автомобиля, он не был заблокирован, а когда нашелся, его уже назначили на другой рейс
@@ -119,8 +132,7 @@ const processVehicleAssignment = async (
                 isVehicleAlreadyAssignedQuery.rowCount &&
                 isVehicleAlreadyAssignedQuery.rowCount > 0
             ) {
-                // выносить? Но где хранить?
-                await client.query("ROLLBACK");
+                await rollback(client);
                 leftTries = leftTries - 1;
                 continue;
             }
@@ -135,8 +147,6 @@ const processVehicleAssignment = async (
                 vehicleId,
             };
         } catch (error) {
-            // await client.query("ROLLBACK");
-
             if (isCommitStarted) {
                 // destroyClient = true при ошибке коммита ставим потому,
                 // что не уверены в состоянии соединения и не хотим отдавать его следующему запросу.
@@ -147,8 +157,13 @@ const processVehicleAssignment = async (
                 throw assignmentOutcomeUnknownError;
             }
 
+            if (error instanceof RollbackError) {
+                destroyClient = true;
+                throw error;
+            }
+
             try {
-                await client.query("ROLLBACK");
+                await rollback(client);
             } catch (rollbackError) {
                 destroyClient = true;
                 throw new AggregateError(
@@ -185,8 +200,6 @@ const schema = {
 async function routes(fastify: FastifyInstance) {
     fastify.post<{
         Body: IAssignVehicleToTripRequest;
-        // как понять, что чтобы типизировать ответ, нужно передать именно в Reply
-        // текущий тип неправильный
         Reply: IReply;
     }>("/trips/assign", { schema }, async function (req, reply) {
         req.log.info(
@@ -199,16 +212,13 @@ async function routes(fastify: FastifyInstance) {
         );
 
         const tripId = req.body.trip_id;
-        const pool = await fastify.pg.pool;
+        const pool = fastify.pg.pool;
 
         const result = await processVehicleAssignment(pool, tripId);
 
         // todo result result
         if (result.result === "failure") {
             const apiError = API_ERRORS[result.code];
-
-            // привести в порядок имена полей. В одном code это тип ошибки, а в fastify что-то другое и тп
-
             return reply.status(apiError.status).send(apiError.body);
         } else {
             reply.status(200).send({
