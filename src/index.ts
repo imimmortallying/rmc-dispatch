@@ -9,6 +9,21 @@ import {
 
 const app = Fastify({
     logger: true,
+    ajv: {
+        onCreate: (ajv) => {
+            ajv.addFormat("positive-bigint", {
+                type: "string",
+                validate: (value: string) => {
+                    if (value.length > 19) return false;
+                    const isPositiveInteger = /^[1-9][0-9]*$/.test(value);
+                    if (!isPositiveInteger) return false;
+
+                    const isPBBigInt = BigInt(value) <= 9223372036854775807n;
+                    return isPBBigInt;
+                },
+            });
+        },
+    },
 });
 
 app.register(dbConnector);
@@ -34,6 +49,8 @@ app.setErrorHandler(function (error, request, reply) {
                 fields: error.fields,
             });
         }
+        // можно ли привести к instanceof(...), чтобы повысить читаемость
+        // или хотя бы вынести проверки в ф-ю с понятным названием
         case typeof error === "object" &&
             error !== null &&
             "code" in error &&

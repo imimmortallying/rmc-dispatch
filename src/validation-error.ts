@@ -19,7 +19,11 @@ export function formatValidationErrors(
             case "required": {
                 let field = error.instancePath.replace(/^\//, "");
                 if (typeof error.params.missingProperty === "string") {
-                    field = `${error.instancePath}/${error.params.missingProperty}`.replace(/^\//, "");
+                    field =
+                        `${error.instancePath}/${error.params.missingProperty}`.replace(
+                            /^\//,
+                            "",
+                        );
                 }
                 return { field, code: "REQUIRED" };
             }
@@ -30,6 +34,10 @@ export function formatValidationErrors(
             case "maxLength": {
                 const field = error.instancePath.replace(/^\//, "");
                 return { field, code: "TOO_LONG" };
+            }
+            case "format": {
+                const field = error.instancePath.replace(/^\//, "");
+                return { field, code: "INVALID_FORMAT" };
             }
             default: {
                 const field = error.instancePath.replace(/^\//, "");

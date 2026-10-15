@@ -13,20 +13,16 @@ import {
     selectAvailableVehicle,
     selectTripById,
 } from "./trips.repository.js";
-import type { JSONSchemaType } from "ajv";
+import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
-interface IAssignVehicleToTripRequest {
+interface IAssignVehicleToTripResponse {
     trip_id: string;
     vehicle_id: string;
 }
 
-interface IAssignVehicleToTripResponse {
-    trip_id: number;
-    vehicle_id: number;
-}
-
 type result =
     | {
+          // мб просто status: boolean как в примерах fastify?
           result: "success";
           tripId: string;
           vehicleId: string;
@@ -178,20 +174,28 @@ const processVehicleAssignment = async (
         }
     }
 
+    // не могу вспомнить, почему этот тут
+    // видимо, сработает, если из while не будет return. Надо оставить понятные комментарии
     return {
         result: "failure",
         code: "NO_AVAILABLE_VEHICLE",
     };
 };
 
-const bodyJsonSchema: JSONSchemaType<IAssignVehicleToTripRequest> = {
+const bodyJsonSchema = {
     type: "object",
-    required: ["trip_id", "vehicle_id"],
+    required: ["trip_id"],
     properties: {
-        trip_id: { type: "string", pattern: "^[1-9][0-9]{0,4}$" },
-        vehicle_id: { type: "string" },
+        trip_id: {
+            type: "string",
+            pattern: "^[1-9][0-9]*$",
+            format: "positive-bigint",
+        },
     },
-};
+    additionalProperties: false,
+} as const satisfies JSONSchema;
+
+type IAssignVehicleToTripRequest = FromSchema<typeof bodyJsonSchema>;
 
 const schema = {
     body: bodyJsonSchema,
@@ -202,15 +206,6 @@ async function routes(fastify: FastifyInstance) {
         Body: IAssignVehicleToTripRequest;
         Reply: IReply;
     }>("/trips/assign", { schema }, async function (req, reply) {
-        req.log.info(
-            {
-                contentType: req.headers["content-type"],
-                body: req.body,
-                bodyType: typeof req.body,
-            },
-            "Дошли до обработчика назначения",
-        );
-
         const tripId = req.body.trip_id;
         const pool = fastify.pg.pool;
 
@@ -222,8 +217,8 @@ async function routes(fastify: FastifyInstance) {
             return reply.status(apiError.status).send(apiError.body);
         } else {
             reply.status(200).send({
-                trip_id: Number(result.tripId),
-                vehicle_id: Number(result.vehicleId),
+                trip_id: result.tripId,
+                vehicle_id: result.vehicleId,
             });
         }
     });
