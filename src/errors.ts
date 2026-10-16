@@ -20,6 +20,14 @@ export const API_ERRORS = {
             message: "Рейс с таким id не найден",
         },
     },
+    TRIP_INVALID_STATUS: {
+        status: 409,
+        body: {
+            code: "TRIP_INVALID_STATUS",
+            message:
+                "Назначение автомобиля доступно только для запланированного рейса",
+        },
+    },
     ASSIGNMENT_OUTCOME_UNKNOWN: {
         status: 500,
         body: {
@@ -59,7 +67,8 @@ export const API_ERRORS = {
 export type AssignmentFailureCode =
     | "NO_AVAILABLE_VEHICLE"
     | "TRIP_ALREADY_ASSIGNED"
-    | "NO_TRIP_FOUND";
+    | "NO_TRIP_FOUND"
+    | "TRIP_INVALID_STATUS";
 
 export type ServerErrorCode = "ASSIGNMENT_OUTCOME_UNKNOWN" | "INTERNAL_ERROR";
 

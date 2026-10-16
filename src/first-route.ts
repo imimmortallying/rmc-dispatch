@@ -95,6 +95,14 @@ const processVehicleAssignment = async (
                 };
             }
 
+            if (trip.status !== "PLANNED") {
+                await rollback(client);
+                return {
+                    result: "failure",
+                    code: "TRIP_INVALID_STATUS",
+                };
+            }
+
             if (trip.vehicle_id) {
                 await rollback(client);
                 return {

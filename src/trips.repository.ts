@@ -58,9 +58,10 @@ export async function assignVehicleQuery(
 interface TripRow {
     id: string;
     vehicle_id: string | null;
+    status: string;
 }
 // vehicleId/tripId сослать на существующий тип
 export async function selectTripById(client: PoolClient, tripId: string) {
-    const sql = `SELECT id, vehicle_id FROM trips where id = $1 AND status = 'PLANNED' FOR UPDATE`;
+    const sql = `SELECT id, vehicle_id, status FROM trips where id = $1 FOR UPDATE`;
     return client.query<TripRow>(sql, [tripId]);
 }
