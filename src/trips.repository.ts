@@ -1,5 +1,9 @@
 import type { PoolClient } from "pg";
 
+interface VehicleRow {
+    id: string;
+}
+
 export async function selectAvailableVehicle(client: PoolClient) {
     const sql = `
    SELECT v.id
@@ -18,7 +22,7 @@ export async function selectAvailableVehicle(client: PoolClient) {
    LIMIT 1
    FOR UPDATE SKIP LOCKED;
    `;
-    return client.query(sql);
+    return client.query<VehicleRow>(sql);
 }
 
 // vehicleId сослать на существующий тип
@@ -35,7 +39,7 @@ export async function selectAssignedVehicle(
          'ARRIVED_AT_SITE', 'UNLOADING', 'RETURNING'
      );
      `;
-    return client.query(sql, [vehicleId]);
+    return client.query<Pick<TripRow, "id">>(sql, [vehicleId]);
 }
 
 // vehicleId/tripId сослать на существующий тип
@@ -51,9 +55,12 @@ export async function assignVehicleQuery(
    `;
     return client.query(sql, [vehicleId, tripId]);
 }
-
+interface TripRow {
+    id: string;
+    vehicle_id: string | null;
+}
 // vehicleId/tripId сослать на существующий тип
 export async function selectTripById(client: PoolClient, tripId: string) {
     const sql = `SELECT id, vehicle_id FROM trips where id = $1 AND status = 'PLANNED' FOR UPDATE`;
-    return client.query(sql, [tripId]);
+    return client.query<TripRow>(sql, [tripId]);
 }

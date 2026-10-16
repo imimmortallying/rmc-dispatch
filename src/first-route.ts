@@ -85,8 +85,9 @@ const processVehicleAssignment = async (
 
             // 1. Проверяем сам рейс
             const tripQuery = await selectTripById(client, tripId);
+            const trip = tripQuery.rows[0];
 
-            if (tripQuery.rowCount === 0) {
+            if (trip === undefined) {
                 await rollback(client);
                 return {
                     result: "failure",
@@ -94,8 +95,7 @@ const processVehicleAssignment = async (
                 };
             }
 
-            // todo не забыть типизацию
-            if (tripQuery.rows[0].vehicle_id) {
+            if (trip.vehicle_id) {
                 await rollback(client);
                 return {
                     result: "failure",
@@ -106,10 +106,9 @@ const processVehicleAssignment = async (
             //2. поиск подходящего автомобиля
             // как правильно назвать? Какой суффикс?
             const availableVehicleQuery = await selectAvailableVehicle(client);
+            const vehicle = availableVehicleQuery.rows[0];
 
-            const vehicleId = availableVehicleQuery.rows[0]?.id;
-
-            if (availableVehicleQuery.rowCount === 0) {
+            if (vehicle === undefined) {
                 await rollback(client);
                 return {
                     result: "failure",
@@ -117,6 +116,7 @@ const processVehicleAssignment = async (
                 };
             }
 
+            const vehicleId = vehicle.id;
             // Проверка найденного автомобиля, если он оказался недоступным для текущего рейса
             // 3. т.к. пока происходил поиск автомобиля, он не был заблокирован, а когда нашелся, его уже назначили на другой рейс
             const isVehicleAlreadyAssignedQuery = await selectAssignedVehicle(
