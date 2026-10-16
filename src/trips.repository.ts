@@ -4,11 +4,17 @@ interface VehicleRow {
     id: string;
 }
 
-export async function selectAvailableVehicle(client: PoolClient) {
+// при поиске подходящей машины нужно, в тот же момент проверок статуса, проверять, чтобы
+// объем автомобиля был не меньше объема рейса, но и не больше max
+export async function selectAvailableVehicle(
+    client: PoolClient,
+    planned_volume_m3: string,
+) {
     const sql = `
    SELECT v.id
    FROM vehicles v
    WHERE v.vehicle_status = 'operational'
+   AND v.capacity_m3 >= $1
      AND NOT EXISTS (
          SELECT t.id
          FROM trips t
@@ -22,7 +28,7 @@ export async function selectAvailableVehicle(client: PoolClient) {
    LIMIT 1
    FOR UPDATE SKIP LOCKED;
    `;
-    return client.query<VehicleRow>(sql);
+    return client.query<VehicleRow>(sql, [planned_volume_m3]);
 }
 
 // vehicleId сослать на существующий тип
@@ -59,9 +65,10 @@ interface TripRow {
     id: string;
     vehicle_id: string | null;
     status: string;
+    planned_volume_m3: string;
 }
 // vehicleId/tripId сослать на существующий тип
 export async function selectTripById(client: PoolClient, tripId: string) {
-    const sql = `SELECT id, vehicle_id, status FROM trips where id = $1 FOR UPDATE`;
+    const sql = `SELECT id, vehicle_id, planned_volume_m3, status FROM trips where id = $1 FOR UPDATE`;
     return client.query<TripRow>(sql, [tripId]);
 }

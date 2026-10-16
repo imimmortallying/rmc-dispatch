@@ -113,7 +113,10 @@ const processVehicleAssignment = async (
 
             //2. поиск подходящего автомобиля
             // как правильно назвать? Какой суффикс?
-            const availableVehicleQuery = await selectAvailableVehicle(client);
+            const availableVehicleQuery = await selectAvailableVehicle(
+                client,
+                trip.planned_volume_m3,
+            );
             const vehicle = availableVehicleQuery.rows[0];
 
             if (vehicle === undefined) {
