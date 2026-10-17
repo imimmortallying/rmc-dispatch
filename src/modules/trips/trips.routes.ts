@@ -32,8 +32,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
 
         const result = await assignVehicleToTrip(pool, tripId);
 
-        // todo result result
-        if (result.result === "failure") {
+        if (!result.ok) {
             const apiError = ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES[result.code];
             return reply.status(apiError.status).send(apiError.body);
         } else {

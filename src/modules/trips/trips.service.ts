@@ -11,48 +11,45 @@ import {
     type AssignVehicleToTripFailureCode,
 } from "./trips.errors.js";
 
-type result =
+const MAX_ASSIGNMENT_ATTEMPTS = 2;
+
+type AssignVehicleToTripResult =
     | {
-          // мб просто status: boolean как в примерах fastify?
-          result: "success";
+          ok: true;
           tripId: string;
           vehicleId: string;
       }
     | {
-          result: "failure";
+          ok: false;
           code: AssignVehicleToTripFailureCode;
       };
 
 export const assignVehicleToTrip = async (
     pool: Pool,
     tripId: string,
-): Promise<result> => {
-    let leftTries = 2;
+): Promise<AssignVehicleToTripResult> => {
+    let remainingAttempts = MAX_ASSIGNMENT_ATTEMPTS;
 
-    while (leftTries > 0) {
+    while (remainingAttempts > 0) {
         const client = await pool.connect();
 
-        // если не получится внутри соединения выполнить rollback, то соединение нужно не просто закрыть,
-        // а уничтожить. В этом случае бд сама выполнит откат. (формулировку уточнить)
+        // Соединение с неудачным откатом или неизвестным исходом коммита не возвращаем в пул.
         let destroyClient = false;
 
-        // может быть ситуация, при которой коммит прошел в бд, но бэк не получил ответ или получил ошибку
-        // как различить ошибку коммита и ошибку до коммита?
-        // если 1, то изменения уже в бд, просто бэк об этом не знает
-        // если 2, то изменения можно откатывать
+        // После отправки COMMIT ошибка может означать, что commit в бд выполнен, но бэк не получил ответ
+        // т.е. нельзя быть уверенным в результате. Если commit произошел, то rollback выполнять смысла уже нет.
         let isCommitStarted = false;
 
         try {
             await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
 
-            // 1. Проверяем сам рейс
-            const tripQuery = await selectTripById(client, tripId);
-            const trip = tripQuery.rows[0];
+            const tripResult = await selectTripById(client, tripId);
+            const trip = tripResult.rows[0];
 
             if (trip === undefined) {
                 await rollback(client);
                 return {
-                    result: "failure",
+                    ok: false,
                     code: "NO_TRIP_FOUND",
                 };
             }
@@ -60,7 +57,7 @@ export const assignVehicleToTrip = async (
             if (trip.status !== "PLANNED") {
                 await rollback(client);
                 return {
-                    result: "failure",
+                    ok: false,
                     code: "TRIP_INVALID_STATUS",
                 };
             }
@@ -68,41 +65,38 @@ export const assignVehicleToTrip = async (
             if (trip.vehicle_id) {
                 await rollback(client);
                 return {
-                    result: "failure",
+                    ok: false,
                     code: "TRIP_ALREADY_ASSIGNED",
                 };
             }
 
-            //2. поиск подходящего автомобиля
-            // как правильно назвать? Какой суффикс?
-            const availableVehicleQuery = await selectAvailableVehicle(
+            const vehicleResult = await selectAvailableVehicle(
                 client,
                 trip.planned_volume_m3,
             );
-            const vehicle = availableVehicleQuery.rows[0];
+            const vehicle = vehicleResult.rows[0];
 
             if (vehicle === undefined) {
                 await rollback(client);
                 return {
-                    result: "failure",
+                    ok: false,
                     code: "NO_AVAILABLE_VEHICLE",
                 };
             }
 
             const vehicleId = vehicle.id;
-            // Проверка найденного автомобиля, если он оказался недоступным для текущего рейса
-            // 3. т.к. пока происходил поиск автомобиля, он не был заблокирован, а когда нашелся, его уже назначили на другой рейс
-            const isVehicleAlreadyAssignedQuery = await selectAssignedVehicle(
+            // Пока искали машину, другая транзакция могла успеть назначить её на рейс и завершиться.
+            // Мы заблокировали строку машины в vehicles, но первый запрос мог ещё не видеть назначение в trips.
+            // Поэтому отдельным запросом проверяем активные рейсы машины ещё раз.
+            // READ COMMITTED позволяет этому запросу увидеть уже завершённое назначение.
+            const activeTripsResult = await selectAssignedVehicle(
                 client,
                 vehicleId,
             );
 
-            if (
-                isVehicleAlreadyAssignedQuery.rowCount &&
-                isVehicleAlreadyAssignedQuery.rowCount > 0
-            ) {
+            if (activeTripsResult.rowCount && activeTripsResult.rowCount > 0) {
                 await rollback(client);
-                leftTries = leftTries - 1;
+                remainingAttempts = remainingAttempts - 1;
                 continue;
             }
 
@@ -111,7 +105,7 @@ export const assignVehicleToTrip = async (
             isCommitStarted = true;
             await client.query("COMMIT");
             return {
-                result: "success",
+                ok: true,
                 tripId,
                 vehicleId,
             };
@@ -147,10 +141,9 @@ export const assignVehicleToTrip = async (
         }
     }
 
-    // не могу вспомнить, почему этот тут
-    // видимо, сработает, если из while не будет return. Надо оставить понятные комментарии
+    // Все разрешённые попытки завершились конфликтом повторной проверки занятости.
     return {
-        result: "failure",
+        ok: false,
         code: "NO_AVAILABLE_VEHICLE",
     };
 };
