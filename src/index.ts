@@ -3,23 +3,17 @@ import dbConnector from "./db-connector.js";
 
 import { handleHttpError } from "./http/error-handler.js";
 import { formatValidationErrors } from "./http/validation/validation-error.js";
+import {
+    POSITIVE_BIGINT_FORMAT_NAME,
+    positiveBigintFormat,
+} from "./http/validation/positive-bigint.js";
 import tripsRoutes from "./modules/trips/trips.routes.js";
 
 const app = Fastify({
     logger: true,
     ajv: {
         onCreate: (ajv) => {
-            ajv.addFormat("positive-bigint", {
-                type: "string",
-                validate: (value: string) => {
-                    if (value.length > 19) return false;
-                    const isPositiveInteger = /^[1-9][0-9]*$/.test(value);
-                    if (!isPositiveInteger) return false;
-
-                    const isPBBigInt = BigInt(value) <= 9223372036854775807n;
-                    return isPBBigInt;
-                },
-            });
+            ajv.addFormat(POSITIVE_BIGINT_FORMAT_NAME, positiveBigintFormat);
         },
     },
 });

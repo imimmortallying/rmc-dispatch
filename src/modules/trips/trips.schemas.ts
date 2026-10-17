@@ -1,4 +1,8 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
+import {
+    POSITIVE_BIGINT_FORMAT_NAME,
+    POSITIVE_BIGINT_PATTERN,
+} from "../../http/validation/positive-bigint.js";
 
 export interface IAssignVehicleToTripResponse {
     trip_id: string;
@@ -11,8 +15,8 @@ const bodyJsonSchema = {
     properties: {
         trip_id: {
             type: "string",
-            pattern: "^[1-9][0-9]*$",
-            format: "positive-bigint",
+            pattern: POSITIVE_BIGINT_PATTERN,
+            format: POSITIVE_BIGINT_FORMAT_NAME,
         },
     },
     additionalProperties: false,
