@@ -4,6 +4,22 @@ import {
     type ValidationFieldError,
 } from "../errors.js";
 
+const VALIDATION_KEYWORDS = {
+    REQUIRED: "required",
+    PATTERN: "pattern",
+    FORMAT: "format",
+    MAX_LENGTH: "maxLength",
+} as const;
+
+type KnownValidationKeyword =
+    (typeof VALIDATION_KEYWORDS)[keyof typeof VALIDATION_KEYWORDS];
+
+function isKnownValidationKeyword(
+    keyword: string,
+): keyword is KnownValidationKeyword {
+    return Object.values(VALIDATION_KEYWORDS).some((value) => value === keyword);
+}
+
 export class RequestValidationError extends Error {
     constructor(
         readonly fields: ValidationFieldError[],
@@ -19,8 +35,14 @@ export function formatValidationErrors(
     errors: FastifySchemaValidationError[],
 ): RequestValidationError {
     const fields = errors.map((error): ValidationFieldError => {
-        switch (error.keyword) {
-            case "required": {
+        const keyword = error.keyword;
+        if (!isKnownValidationKeyword(keyword)) {
+            const field = prepareField(error.instancePath);
+            return { field, code: "INVALID_VALUE" };
+        }
+
+        switch (keyword) {
+            case VALIDATION_KEYWORDS.REQUIRED: {
                 let field = error.instancePath.replace(/^\//, "");
                 if (typeof error.params.missingProperty === "string") {
                     field = prepareField(
@@ -29,21 +51,21 @@ export function formatValidationErrors(
                 }
                 return { field, code: "REQUIRED" };
             }
-            case "pattern": {
+            case VALIDATION_KEYWORDS.PATTERN: {
                 const field = prepareField(error.instancePath);
                 return { field, code: "INVALID_FORMAT" };
             }
-            case "maxLength": {
+            case VALIDATION_KEYWORDS.MAX_LENGTH: {
                 const field = prepareField(error.instancePath);
                 return { field, code: "TOO_LONG" };
             }
-            case "format": {
+            case VALIDATION_KEYWORDS.FORMAT: {
                 const field = prepareField(error.instancePath);
                 return { field, code: "INVALID_FORMAT" };
             }
             default: {
-                const field = prepareField(error.instancePath);
-                return { field, code: "INVALID_VALUE" };
+                const unhandled: never = keyword;
+                throw new Error(`Unhandled validation keyword: ${unhandled}`);
             }
         }
     });
