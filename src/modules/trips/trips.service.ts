@@ -1,24 +1,15 @@
-import type { FastifyInstance } from "fastify";
-import { Pool, type PoolClient } from "pg";
-import {
-    API_ERRORS,
-    type AssignmentFailureBody,
-    type AssignmentFailureCode,
-    type ServerErrorBody,
-    type ValidationErrorBody,
-} from "./errors.js";
+import type { Pool } from "pg";
+import { rollback, RollbackError } from "../../db/rollback.js";
 import {
     assignVehicleQuery,
     selectAssignedVehicle,
     selectAvailableVehicle,
     selectTripById,
 } from "./trips.repository.js";
-import type { FromSchema, JSONSchema } from "json-schema-to-ts";
-
-interface IAssignVehicleToTripResponse {
-    trip_id: string;
-    vehicle_id: string;
-}
+import {
+    AssignVehicleToTripOutcomeUnknownError,
+    type AssignVehicleToTripFailureCode,
+} from "./trips.errors.js";
 
 type result =
     | {
@@ -29,39 +20,10 @@ type result =
       }
     | {
           result: "failure";
-          code: AssignmentFailureCode;
+          code: AssignVehicleToTripFailureCode;
       };
 
-export class AssignmentOutcomeUnknownError extends Error {
-    constructor(cause: unknown) {
-        // ? что за super(API_ERRORS.ASSIGNMENT_OUTCOME_UNKNOWN.body.message)
-        super(API_ERRORS.ASSIGNMENT_OUTCOME_UNKNOWN.body.message, { cause });
-        this.name = "AssignmentOutcomeUnknownError";
-    }
-}
-
-export class RollbackError extends Error {
-    constructor(cause: unknown) {
-        super("Ошибка операции и последующего отката", { cause });
-        this.name = "RollbackError";
-    }
-}
-
-interface IReply {
-    200: IAssignVehicleToTripResponse;
-    "4xx": AssignmentFailureBody | ValidationErrorBody;
-    "5xx": ServerErrorBody;
-}
-
-const rollback = async (client: PoolClient) => {
-    try {
-        await client.query("ROLLBACK");
-    } catch (rollbackError) {
-        throw new RollbackError(rollbackError);
-    }
-};
-
-const processVehicleAssignment = async (
+export const assignVehicleToTrip = async (
     pool: Pool,
     tripId: string,
 ): Promise<result> => {
@@ -159,9 +121,9 @@ const processVehicleAssignment = async (
                 // что не уверены в состоянии соединения и не хотим отдавать его следующему запросу.
                 destroyClient = true;
 
-                const assignmentOutcomeUnknownError =
-                    new AssignmentOutcomeUnknownError(error);
-                throw assignmentOutcomeUnknownError;
+                const outcomeUnknownError =
+                    new AssignVehicleToTripOutcomeUnknownError(error);
+                throw outcomeUnknownError;
             }
 
             if (error instanceof RollbackError) {
@@ -192,47 +154,3 @@ const processVehicleAssignment = async (
         code: "NO_AVAILABLE_VEHICLE",
     };
 };
-
-const bodyJsonSchema = {
-    type: "object",
-    required: ["trip_id"],
-    properties: {
-        trip_id: {
-            type: "string",
-            pattern: "^[1-9][0-9]*$",
-            format: "positive-bigint",
-        },
-    },
-    additionalProperties: false,
-} as const satisfies JSONSchema;
-
-type IAssignVehicleToTripRequest = FromSchema<typeof bodyJsonSchema>;
-
-const schema = {
-    body: bodyJsonSchema,
-};
-
-async function routes(fastify: FastifyInstance) {
-    fastify.post<{
-        Body: IAssignVehicleToTripRequest;
-        Reply: IReply;
-    }>("/trips/assign", { schema }, async function (req, reply) {
-        const tripId = req.body.trip_id;
-        const pool = fastify.pg.pool;
-
-        const result = await processVehicleAssignment(pool, tripId);
-
-        // todo result result
-        if (result.result === "failure") {
-            const apiError = API_ERRORS[result.code];
-            return reply.status(apiError.status).send(apiError.body);
-        } else {
-            reply.status(200).send({
-                trip_id: result.tripId,
-                vehicle_id: result.vehicleId,
-            });
-        }
-    });
-}
-
-export default routes;

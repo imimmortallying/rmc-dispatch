@@ -1,11 +1,16 @@
 import Fastify from "fastify";
 import dbConnector from "./db-connector.js";
-import routes, { AssignmentOutcomeUnknownError } from "./first-route.js";
-import { API_ERRORS } from "./errors.js";
+
+import {
+    ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE,
+    AssignVehicleToTripOutcomeUnknownError,
+} from "./modules/trips/trips.errors.js";
+import { HTTP_ERRORS } from "./http/errors.js";
 import {
     formatValidationErrors,
     RequestValidationError,
-} from "./validation-error.js";
+} from "./http/validation/validation-error.js";
+import tripsRoutes from "./modules/trips/trips.routes.js";
 
 const app = Fastify({
     logger: true,
@@ -27,7 +32,7 @@ const app = Fastify({
 });
 
 app.register(dbConnector);
-app.register(routes);
+app.register(tripsRoutes);
 
 // при ошибке валидации дополняем эту ошибку
 app.setSchemaErrorFormatter(formatValidationErrors);
@@ -38,11 +43,11 @@ app.setErrorHandler(function (error, request, reply) {
 
     let apiError;
     switch (true) {
-        case error instanceof AssignmentOutcomeUnknownError:
-            apiError = API_ERRORS.ASSIGNMENT_OUTCOME_UNKNOWN;
+        case error instanceof AssignVehicleToTripOutcomeUnknownError:
+            apiError = ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE;
             break;
         case error instanceof RequestValidationError: {
-            const apiError = API_ERRORS.VALIDATION_ERROR;
+            const apiError = HTTP_ERRORS.VALIDATION_ERROR;
 
             return reply.status(apiError.status).send({
                 ...apiError.body,
@@ -55,10 +60,10 @@ app.setErrorHandler(function (error, request, reply) {
             error !== null &&
             "code" in error &&
             error.code === "FST_ERR_CTP_INVALID_JSON_BODY":
-            apiError = API_ERRORS.INVALID_JSON;
+            apiError = HTTP_ERRORS.INVALID_JSON;
             break;
         default:
-            apiError = API_ERRORS.INTERNAL_ERROR;
+            apiError = HTTP_ERRORS.INTERNAL_ERROR;
     }
 
     return reply.status(apiError.status).send(apiError.body);
