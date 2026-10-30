@@ -1,0 +1,12 @@
+{
+    "name": "rmc-dispatch-pgtyped-tools",
+    "private": true,
+    "description": "Isolated PgTyped CLI: its TypeScript peer dependency does not support the application's TypeScript 7.",
+    "dependencies": {
+        "@pgtyped/cli": "2.4.3",
+        "typescript": "^5.9.3"
+    },
+    "overrides": {
+        "tinypool": "2.1.2"
+    }
+}

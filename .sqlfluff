@@ -1,8 +1,12 @@
 [sqlfluff]
 dialect = postgres
-templater = raw
+templater = placeholder
 max_line_length = 120
 exclude_rules = RF01,RF02,RF04,AL01
+
+[sqlfluff:templater:placeholder]
+# PgTyped parameters (:name and :name!); PostgreSQL casts (::type) are not parameters.
+param_regex = (?<!:):(?P<param_name>[A-Za-z_]\w*)!?
 
 [sqlfluff:indentation]
 tab_space_size = 4

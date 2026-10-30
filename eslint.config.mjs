@@ -3,6 +3,9 @@ import stylistic from "@stylistic/eslint-plugin";
 
 export default [
     {
+        ignores: ["**/*.queries.ts"],
+    },
+    {
         files: ["src/**/*.ts"],
         languageOptions: {
             parser: babelParser,

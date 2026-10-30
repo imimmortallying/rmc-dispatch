@@ -254,17 +254,12 @@ export const createTrip = async (
             };
         }
 
-        const allocationResult = await selectRemainingVolume(
+        const allocation = await selectRemainingVolume(
             client,
             input.pour_job_id,
             input.planned_volume_m3,
         );
 
-        const allocation = allocationResult.rows[0];
-
-        if (allocation === undefined) {
-            throw new Error("Не удалось рассчитать остаток заливки");
-        }
         if (!allocation.fits) {
             await rollback(client);
             return {

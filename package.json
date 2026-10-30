@@ -6,9 +6,11 @@
         "doc": "docs"
     },
     "scripts": {
-        "lint:sql": "sqlfluff lint migrations/",
-        "fix:sql": "sqlfluff fix migrations/ --force",
+        "lint:sql": "sqlfluff lint migrations/ src/modules/",
+        "fix:sql": "sqlfluff fix migrations/ src/modules/ --force",
         "build": "tsc -p tsconfig.json",
+        "db:types:setup": "npm --prefix tools/pgtyped ci",
+        "db:types": "node --env-file=.env tools/pgtyped/node_modules/@pgtyped/cli/lib/index.js --config pgtyped.config.json",
         "lint": "eslint src/",
         "lint:fix": "eslint src/ --fix",
         "test": "npm run build && node --test tests",
@@ -21,6 +23,7 @@
     "description": "",
     "dependencies": {
         "@fastify/postgres": "^6.1.0",
+        "@pgtyped/runtime": "^2.4.2",
         "fastify": "^5.12.5",
         "fastify-plugin": "^6.0.0",
         "pg": "^8.23.1"

@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import pg from "pg";
 import { createTrip, assignVehicleToTrip } from "../dist/modules/trips/trips.service.js";
+import { selectRemainingVolume } from "../dist/modules/trips/trips.repository.js";
+import { RemainingVolumeResultError } from "../dist/modules/trips/trips.errors.js";
 
 // Explicit opt-in. A new schema contains all fixtures; existing tables are never used.
 test("PostgreSQL: allocation, concurrency and assignment", { skip: process.env.RMC_TEST_POSTGRES !== "1" }, async t => {
@@ -41,6 +43,24 @@ test("PostgreSQL: allocation, concurrency and assignment", { skip: process.env.R
         async function make(pour_job_id, planned_volume_m3 = 8) {
             return createTrip(pool, { ...input, pour_job_id, planned_volume_m3 });
         }
+        await t.test("generated allocation query returns a required object and rejects a missing pour", async () => {
+            const id = await pour("10.00");
+            const client = await pool.connect();
+            try {
+                await client.query("BEGIN");
+                await client.query("SELECT id FROM pour_jobs WHERE id = $1 FOR UPDATE", [id]);
+                assert.deepEqual(await selectRemainingVolume(client, id, 8), {
+                    remaining_volume_m3: "10.00", fits: true,
+                });
+                await assert.rejects(
+                    () => selectRemainingVolume(client, "9223372036854775807", 8),
+                    RemainingVolumeResultError,
+                );
+            } finally {
+                await client.query("ROLLBACK");
+                client.release();
+            }
+        });
         await t.test("PAUSED accepts planning; terminal statuses refuse; exact remainder is allowed", async () => {
             const id = await pour("8.00", "PAUSED");
             const result = await make(id); assert.equal(result.ok, true);

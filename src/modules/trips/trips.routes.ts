@@ -23,43 +23,13 @@ import {
 } from "./trips.schemas.js";
 
 // todo
-// 1) Выполнено: createTripSchema и assignVehicleToTripSchema названы по операциям.
-
-// 2) как будто немного неодинаково создаются ф-ии. В одном случае просто поле, а в другом некий input со множеством полей
-// может, нужен какой-то более высокий тип конструктор, который всегда будет ждать pool и параметры в унифицированном виде?
-// export const createTrip = async (
-//     pool: Pool,
-//     input: CreateTripRequest,
-// )
-// export const assignVehicleToTrip = async (
-//     pool: Pool,
-//     tripId: string,
-// )
-
-// 3) Выполнено: тип CreateTripOutcomeUnknownResponseBody объявлен в trips.errors.ts.
-
-// 4) Выполнено: в обоих роутах сначала успех с return, затем обработка отказов без else.
-
-// 5) Выполнено: в обоих роутах ожидаемый отказ называется failure.
 
 // 6) Выполнено: проверка Date вынесена в общий isValidDate (shared/date-time.ts).
 
 // 7) PourJobRow вручную задаем поля, а не выводим их из бд. Этот вопрос уже обсуждался, не забыть
 
-// 8) Выполнено: над createTrip ссылка на требования и порядок проверок TX-04.
-
-// 9) Выполнено: даты проверяются и нормализуются для БД; в ответе используются даты из RETURNING.
-
-// 10) insertTrip. Что за RETURNING id. Хотя понятно, просто я такого не видел раньше
-
 // 11) const created = createdResult.rows[0]; created === undefined
 // опять неочевидная проверка из головы created === undefined
-
-// 12) Выполнено: все поля ответа создания рейса берутся из INSERT ... RETURNING.
-
-// 13) Выполнено: ESLint требует переносы объектов и их полей; исправление при сохранении TypeScript.
-
-// 14) Выполнено: сервисы формируют успешные ответы с полями snake_case, роуты отправляют их целиком.
 
 async function tripsRoutes(fastify: FastifyInstance) {
     fastify.post<{
@@ -67,9 +37,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
         Reply: {
             201: CreateTripResponse;
             "4xx": CreateTripFailureResponseBody | ValidationErrorBody;
-            "5xx":
-                | InternalErrorBody
-                | CreateTripOutcomeUnknownResponseBody;
+            "5xx": InternalErrorBody | CreateTripOutcomeUnknownResponseBody;
         };
     }>(
         "/trips",

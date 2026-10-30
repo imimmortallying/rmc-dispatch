@@ -1,5 +1,7 @@
 import type { PoolClient } from "pg";
 import type { CreateTripRequest } from "./trips.schemas.js";
+import { remainingVolume } from "./sql/remaining-volume.queries.js";
+import { RemainingVolumeResultError } from "./trips.errors.js";
 
 interface VehicleRow {
     id: string;
@@ -97,58 +99,34 @@ export function selectPourJobById(client: PoolClient, pourJobId: string) {
     );
 }
 
-// когда создается рейс, нужно проверить, нужно ли вообще что-то доставлять
-// в рамках этой заливки
-// для этого нужно учесть, сколько бетона уже в пути, сколько уже уложено
-// это рассчитывается из суммы объемов поездок, учитывая их статусы
-
-// что за fits? проверка, чтобы то, что осталось доставить в рамках заливки
-// было больше, чем то, что мы собираемся загрузить в рейс?
-
-// а разве мы не должны сначала посчитать, есть ли остаток и какой он. Затем уже, учитывая остаток, наполнять рейс?
-// а то мы при создании рейса передаем число в input, но откуда диспетчер взял это число? Из головы?
-
-// значит, это число где-то считается отдельно? Может, в ui диспетчера ему предлагаются актуальные числа
-// а при создании мы уже используем готовое число?
-
-// Вызывать после блокировки заливки; арифметика NUMERIC остаётся в PostgreSQL.
-// TODO: после утверждения бизнес-логики сделать явный контракт результата repository.
-// Сейчас отсутствие заливки даёт rows = []; rows[0] в JavaScript будет undefined.
-// Другая запись SQL может вернуть строку с NULL-полями вместо пустого массива.
-// Тип client.query<R> задаётся вручную и не проверяет SQL; TypeScript не преобразует NULL в undefined.
-// Сервис должен получать согласованные исходы, не зависящие от формы SQL и ответа драйвера.
-// Задача и критерии: docs/03_LEARNING_AND_DESIGN_WORKPLAN.md, ближайшие шаги.
-export function selectRemainingVolume(
+// Вызывать после блокировки существующей заливки; арифметика NUMERIC остаётся в PostgreSQL.
+// Контракт: один объект с объёмом и fits. Отсутствие строки, лишние строки и NULL
+// в обязательных полях — техническая ошибка, а не «остатка нет» или «заливка не найдена».
+// PgTyped генерирует тип строки; эта проверка подтверждает контракт при выполнении.
+export async function selectRemainingVolume(
     client: PoolClient,
     pourJobId: string,
     volume: number,
 ) {
-    return client.query<{
-        remaining_volume_m3: string;
-        fits: boolean;
-    }>(
-        `
-        SELECT
-            remaining_volume_m3,
-            remaining_volume_m3 >= $2::numeric AS fits
-        FROM (
-            SELECT
-                p.total_volume_m3 - COALESCE((
-                    SELECT
-                        SUM(
-                            CASE
-                                WHEN t.status IN ('PLANNED', 'LOADING') THEN t.planned_volume_m3
-                                ELSE t.loaded_volume_m3
-                            END
-                        )
-                    FROM trips t
-                    WHERE t.pour_job_id = p.id AND t.status NOT IN ('CANCELLED', 'FAILED')
-                ), 0) AS remaining_volume_m3
-            FROM pour_jobs p
-            WHERE p.id = $1
-        ) AS allocation`,
-        [pourJobId, volume],
-    );
+    const rows = await remainingVolume.run({
+        pourJobId,
+        volume,
+    }, client);
+    const allocation = rows[0];
+
+    if (
+        rows.length !== 1 ||
+        allocation === undefined ||
+        typeof allocation.remaining_volume_m3 !== "string" ||
+        typeof allocation.fits !== "boolean"
+    ) {
+        throw new RemainingVolumeResultError();
+    }
+
+    return {
+        remaining_volume_m3: allocation.remaining_volume_m3,
+        fits: allocation.fits,
+    };
 }
 
 interface CreatedTripRow {

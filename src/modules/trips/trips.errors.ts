@@ -117,3 +117,10 @@ export class CreateTripOutcomeUnknownError extends Error {
         this.name = "CreateTripOutcomeUnknownError";
     }
 }
+
+export class RemainingVolumeResultError extends Error {
+    constructor() {
+        super("Расчёт остатка заливки должен вернуть одну строку с объёмом и признаком fits");
+        this.name = "RemainingVolumeResultError";
+    }
+}

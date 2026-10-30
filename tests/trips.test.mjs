@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp } from "../dist/app.js";
 import { createTrip, assignVehicleToTrip } from "../dist/modules/trips/trips.service.js";
-import { CreateTripOutcomeUnknownError } from "../dist/modules/trips/trips.errors.js";
+import { CreateTripOutcomeUnknownError, RemainingVolumeResultError } from "../dist/modules/trips/trips.errors.js";
 import { RollbackError } from "../dist/db/rollback.js";
 
 const input = {
@@ -36,7 +36,7 @@ function scriptedPool(steps) {
 }
 const begin = { sql: /BEGIN ISOLATION LEVEL READ COMMITTED/ };
 const parent = status => ({ sql: /FROM pour_jobs.*WHERE id = \$1 FOR UPDATE/s, params: ["1"], result: rows({ id: "1", status }) });
-const allocation = fits => ({ sql: /remaining_volume_m3 >= \$2::numeric/, params: ["1", 8], result: rows({ remaining_volume_m3: "8.00", fits }) });
+const allocation = fits => ({ sql: /remaining_volume_m3 >= \$1::numeric/, params: [8, "1"], result: rows({ remaining_volume_m3: "8.00", fits }) });
 
 test("create: exact remainder, PAUSED planning, UTC dates, no vehicle lookup", async () => {
     const mock = scriptedPool([begin, parent("PAUSED"), allocation(true), {
@@ -68,6 +68,24 @@ test("create: invalid schedule does not acquire a client", async () => {
     const pool = { connect() { assert.fail("No database call expected"); } };
     for (const at of [input.planned_loading_start_at, "2026-10-23T04:00:00Z", "invalid"]) {
         assert.deepEqual(await createTrip(pool, { ...input, planned_site_arrival_at: at }), { ok: false, code: "TRIP_INVALID_SCHEDULE" });
+    }
+});
+
+test("create: invalid allocation results are technical errors and roll back without INSERT", async () => {
+    const valid = { remaining_volume_m3: "8.00", fits: true };
+    for (const result of [
+        rows(),
+        rows({ remaining_volume_m3: null, fits: null }),
+        rows({ remaining_volume_m3: "8.00", fits: null }),
+        rows({ remaining_volume_m3: null, fits: false }),
+        rows({ remaining_volume_m3: "8.00", fits: "false" }),
+        rows(valid, valid),
+    ]) {
+        const mock = scriptedPool([begin, parent("PLANNED"), {
+            ...allocation(true), result,
+        }, { sql: /ROLLBACK/ }]);
+        await assert.rejects(() => createTrip(mock.pool, input), RemainingVolumeResultError);
+        mock.verify();
     }
 });
 
