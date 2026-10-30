@@ -14,7 +14,7 @@ import type {
 
 import { assignVehicleToTrip, createTrip } from "./trips.service.js";
 import {
-    tripsSchema,
+    assignVehicleToTripSchema,
     type IAssignVehicleToTripRequest,
     type IAssignVehicleToTripResponse,
     createTripSchema,
@@ -23,8 +23,7 @@ import {
 } from "./trips.schemas.js";
 
 // todo
-// 1)
-// schema: createTripSchema и schema: tripsSchema. Одно действие, другие сущность
+// 1) Выполнено: createTripSchema и assignVehicleToTripSchema названы по операциям.
 
 // 2) как будто немного неодинаково создаются ф-ии. В одном случае просто поле, а в другом некий input со множеством полей
 // может, нужен какой-то более высокий тип конструктор, который всегда будет ждать pool и параметры в унифицированном виде?
@@ -129,7 +128,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
     }>(
         "/trips/assign",
         {
-            schema: tripsSchema,
+            schema: assignVehicleToTripSchema,
         },
         async function (req, reply) {
             const tripId = req.body.trip_id;

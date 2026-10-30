@@ -24,7 +24,7 @@ const bodyJsonSchema = {
 
 export type IAssignVehicleToTripRequest = FromSchema<typeof bodyJsonSchema>;
 
-export const tripsSchema = {
+export const assignVehicleToTripSchema = {
     body: bodyJsonSchema,
 };
 
