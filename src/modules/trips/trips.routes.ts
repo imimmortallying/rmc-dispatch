@@ -22,6 +22,63 @@ import {
     type CreateTripResponse,
 } from "./trips.schemas.js";
 
+// todo
+// 1)
+// schema: createTripSchema и schema: tripsSchema. Одно действие, другие сущность
+
+// 2) как будто немного неодинаково создаются ф-ии. В одном случае просто поле, а в другом некий input со множеством полей
+// может, нужен какой-то более высокий тип конструктор, который всегда будет ждать pool и параметры в унифицированном виде?
+// export const createTrip = async (
+//     pool: Pool,
+//     input: CreateTripRequest,
+// )
+// export const assignVehicleToTrip = async (
+//     pool: Pool,
+//     tripId: string,
+// )
+
+// 3) может typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body заменить на переменную, а не typeof?
+// "5xx":
+//     | InternalErrorBody
+//     | typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
+
+// 4) можно ли попробовать поддерживать однотипную структуру роутов.
+// а то в одном if (ok) и в конце
+// const failure = CREATE_TRIP_FAILURE_RESPONSES[result.code];
+// return reply.status(failure.status).send(failure.body);
+//
+// , а во втором начало - if (!result.ok), и успех уже в конце и внутри else ветки
+
+// 5)
+// в одном роуте ошибка это failure, а в другом apiError
+
+// 6) !Number.isFinite(loadingAt.getTime()) - что за проверка и что за методы
+
+// 7) PourJobRow вручную задаем поля, а не выводим их из бд. Этот вопрос уже обсуждался, не забыть
+
+// 8) смотрю в createTrip и, чтобы проверить логику, приходится вспоминать, а как вообще создается поездка.
+// т.е нужно вспомнить, что должна быть заливка, затем проверить объемы и т.п, проверить статус. Эта логика где-то должна быть описана, чтобы
+// не приходилось вспоминать и каждый раз ее выводить. Может она уже где-то есть
+
+// 9) createdResult = await insertTrip. planned_loading_start_at: loadingAt.toISOString()
+// получается, planned_loading_start_at и второе число перед тем, как передаем в бд,
+// сначала получили input.planned_loading_start_at, его обернули в new Date и назвали loadingAt
+// а потом еще и toISOString()
+// а проверку делаем через !Number.isFinite(loadingAt.getTime()).
+
+// затем в const trip опять делаем loadingAt.toISOString()
+
+// 10) insertTrip. Что за RETURNING id. Хотя понятно, просто я такого не видел раньше
+
+// 11) const created = createdResult.rows[0]; created === undefined
+// опять неочевидная проверка из головы created === undefined
+
+// 12) правильно ли const trip пересобирать руками, чтобы вернуть клиенту?
+
+// 13) { ok: true, trip }; поправить линтер, чтобы объекты не писались в строку
+
+// 14) в обоих роутах встречаются записи вида trip_id: result.tripId. Может, сделать в одном стиле везде?
+
 async function tripsRoutes(fastify: FastifyInstance) {
     fastify.post<{
         Body: CreateTripRequest;
