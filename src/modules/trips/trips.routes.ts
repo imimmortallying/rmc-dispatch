@@ -38,12 +38,7 @@ import {
 
 // 3) Выполнено: тип CreateTripOutcomeUnknownResponseBody объявлен в trips.errors.ts.
 
-// 4) можно ли попробовать поддерживать однотипную структуру роутов.
-// а то в одном if (ok) и в конце
-// const failure = CREATE_TRIP_FAILURE_RESPONSES[result.code];
-// return reply.status(failure.status).send(failure.body);
-//
-// , а во втором начало - if (!result.ok), и успех уже в конце и внутри else ветки
+// 4) Выполнено: в обоих роутах сначала успех с return, затем обработка отказов без else.
 
 // 5)
 // в одном роуте ошибка это failure, а в другом apiError
@@ -133,16 +128,16 @@ async function tripsRoutes(fastify: FastifyInstance) {
 
             const result = await assignVehicleToTrip(pool, tripId);
 
-            if (!result.ok) {
-                const apiError =
-                    ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES[result.code];
-                return reply.status(apiError.status).send(apiError.body);
-            } else {
-                reply.status(200).send({
+            if (result.ok) {
+                return reply.status(200).send({
                     trip_id: result.tripId,
                     vehicle_id: result.vehicleId,
                 });
             }
+
+            const apiError =
+                ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES[result.code];
+            return reply.status(apiError.status).send(apiError.body);
         },
     );
 }
