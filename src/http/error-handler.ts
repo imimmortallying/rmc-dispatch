@@ -2,6 +2,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import {
     ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE,
     AssignVehicleToTripOutcomeUnknownError,
+    CreateTripOutcomeUnknownError,
+    CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE,
 } from "../modules/trips/trips.errors.js";
 import { HTTP_ERRORS } from "./errors.js";
 import { RequestValidationError } from "./validation/validation-error.js";
@@ -24,6 +26,9 @@ export function handleHttpError(
 
     let apiError;
     switch (true) {
+        case error instanceof CreateTripOutcomeUnknownError:
+            apiError = CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE;
+            break;
         case error instanceof AssignVehicleToTripOutcomeUnknownError:
             apiError = ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE;
             break;

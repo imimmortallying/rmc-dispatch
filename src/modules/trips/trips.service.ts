@@ -5,11 +5,18 @@ import {
     selectAssignedVehicle,
     selectAvailableVehicle,
     selectTripById,
+    selectPourJobForAssignment,
+    selectPourJobById,
+    selectRemainingVolume,
+    insertTrip,
 } from "./trips.repository.js";
 import {
     AssignVehicleToTripOutcomeUnknownError,
     type AssignVehicleToTripFailureCode,
+    CreateTripOutcomeUnknownError,
+    type CreateTripFailureCode,
 } from "./trips.errors.js";
+import type { CreateTripRequest, CreateTripResponse } from "./trips.schemas.js";
 
 const MAX_ASSIGNMENT_ATTEMPTS = 2;
 
@@ -43,6 +50,13 @@ export const assignVehicleToTrip = async (
         try {
             await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
 
+            // Общий порядок: заливка → рейс → машина. Смена статуса заливки
+            // должна блокировать ту же строку до изменения связанных рейсов.
+            const pourJobResult = await selectPourJobForAssignment(
+                client,
+                tripId,
+            );
+            const pourJob = pourJobResult.rows[0];
             const tripResult = await selectTripById(client, tripId);
             const trip = tripResult.rows[0];
 
@@ -67,6 +81,23 @@ export const assignVehicleToTrip = async (
                 return {
                     ok: false,
                     code: "TRIP_ALREADY_ASSIGNED",
+                };
+            }
+
+            // Перенос рейса между заливками сейчас не реализован.
+            // Проверка несовпадения ID — защита на будущее
+            if (pourJob === undefined || pourJob.id !== trip.pour_job_id) {
+                throw new Error("Заливка рейса изменилась во время назначения");
+            }
+
+            if (
+                pourJob.status !== "PLANNED" &&
+                pourJob.status !== "IN_PROGRESS"
+            ) {
+                await rollback(client);
+                return {
+                    ok: false,
+                    code: "POUR_JOB_INVALID_STATUS",
                 };
             }
 
@@ -146,4 +177,129 @@ export const assignVehicleToTrip = async (
         ok: false,
         code: "NO_AVAILABLE_VEHICLE",
     };
+};
+
+type CreateTripResult =
+    | { ok: true; trip: CreateTripResponse }
+    | {
+          ok: false;
+          code: Exclude<CreateTripFailureCode, "POUR_JOB_VOLUME_EXCEEDED">;
+      }
+    | {
+          ok: false;
+          code: "POUR_JOB_VOLUME_EXCEEDED";
+          remainingVolumeM3: string;
+      };
+
+export const createTrip = async (
+    pool: Pool,
+    input: CreateTripRequest,
+): Promise<CreateTripResult> => {
+    const loadingAt = new Date(input.planned_loading_start_at);
+    const arrivalAt = new Date(input.planned_site_arrival_at);
+
+    if (
+        !Number.isFinite(loadingAt.getTime()) ||
+        !Number.isFinite(arrivalAt.getTime()) ||
+        arrivalAt <= loadingAt
+    ) {
+        return {
+            ok: false,
+            code: "TRIP_INVALID_SCHEDULE",
+        };
+    }
+
+    const client = await pool.connect();
+    let destroyClient = false;
+    let isCommitStarted = false;
+
+    try {
+        await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+        const pourJob = (await selectPourJobById(client, input.pour_job_id))
+            .rows[0];
+
+        if (pourJob === undefined) {
+            await rollback(client);
+            return {
+                ok: false,
+                code: "NO_POUR_JOB_FOUND",
+            };
+        }
+
+        if (!["PLANNED", "IN_PROGRESS", "PAUSED"].includes(pourJob.status)) {
+            await rollback(client);
+            return {
+                ok: false,
+                code: "POUR_JOB_INVALID_STATUS",
+            };
+        }
+
+        const allocationResult = await selectRemainingVolume(
+            client,
+            input.pour_job_id,
+            input.planned_volume_m3,
+        );
+
+        const allocation = allocationResult.rows[0];
+
+        if (allocation === undefined) {
+            throw new Error("Не удалось рассчитать остаток заливки");
+        }
+        if (!allocation.fits) {
+            await rollback(client);
+            return {
+                ok: false,
+                code: "POUR_JOB_VOLUME_EXCEEDED",
+                remainingVolumeM3: allocation.remaining_volume_m3,
+            };
+        }
+
+        // Один вызов создаёт один элемент плана; назначение машины — отдельная операция.
+        const createdResult = await insertTrip(client, {
+            ...input,
+            planned_loading_start_at: loadingAt.toISOString(),
+            planned_site_arrival_at: arrivalAt.toISOString(),
+        });
+
+        const created = createdResult.rows[0];
+        if (created === undefined) {
+            throw new Error("Созданный рейс не возвращён базой данных");
+        }
+
+        const trip: CreateTripResponse = {
+            trip_id: created.id,
+            pour_job_id: input.pour_job_id,
+            status: "PLANNED",
+            vehicle_id: null,
+            planned_volume_m3: input.planned_volume_m3,
+            planned_loading_start_at: loadingAt.toISOString(),
+            planned_site_arrival_at: arrivalAt.toISOString(),
+        };
+        isCommitStarted = true;
+        await client.query("COMMIT");
+        return { ok: true, trip };
+    } catch (error) {
+        if (isCommitStarted) {
+            destroyClient = true;
+            throw new CreateTripOutcomeUnknownError(error);
+        }
+
+        if (error instanceof RollbackError) {
+            destroyClient = true;
+            throw error;
+        }
+
+        try {
+            await rollback(client);
+        } catch (rollbackError) {
+            destroyClient = true;
+            throw new AggregateError(
+                [error, rollbackError],
+                "Ошибка создания рейса и последующего отката",
+            );
+        }
+        throw error;
+    } finally {
+        client.release(destroyClient);
+    }
 };

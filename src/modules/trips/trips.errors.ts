@@ -1,4 +1,8 @@
 export const ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES = {
+    POUR_JOB_INVALID_STATUS: {
+        status: 409,
+        body: { code: "POUR_JOB_INVALID_STATUS", message: "Состояние заливки не допускает назначение автомобиля" },
+    },
     NO_AVAILABLE_VEHICLE: {
         status: 409,
         body: {
@@ -51,5 +55,43 @@ export class AssignVehicleToTripOutcomeUnknownError extends Error {
     constructor(cause: unknown) {
         super(ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, { cause });
         this.name = "AssignVehicleToTripOutcomeUnknownError";
+    }
+}
+
+export const CREATE_TRIP_FAILURE_RESPONSES = {
+    NO_POUR_JOB_FOUND: {
+        status: 404,
+        body: { code: "NO_POUR_JOB_FOUND", message: "Заливка с таким id не найдена" },
+    },
+    POUR_JOB_INVALID_STATUS: {
+        status: 409,
+        body: { code: "POUR_JOB_INVALID_STATUS", message: "Состояние заливки не допускает создание рейса" },
+    },
+    POUR_JOB_VOLUME_EXCEEDED: {
+        status: 409,
+        body: { code: "POUR_JOB_VOLUME_EXCEEDED", message: "Объём рейса превышает нераспределённый остаток заливки" },
+    },
+    TRIP_INVALID_SCHEDULE: {
+        status: 400,
+        body: { code: "TRIP_INVALID_SCHEDULE", message: "Прибытие должно быть позже начала загрузки" },
+    },
+} as const;
+
+export type CreateTripFailureCode = keyof typeof CREATE_TRIP_FAILURE_RESPONSES;
+export type CreateTripFailureResponseBody =
+    (typeof CREATE_TRIP_FAILURE_RESPONSES)[CreateTripFailureCode]["body"] & { remaining_volume_m3?: string };
+
+export const CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE = {
+    status: 500,
+    body: {
+        code: "TRIP_CREATION_OUTCOME_UNKNOWN",
+        message: "Не удалось подтвердить создание рейса. Проверьте рейсы заливки перед повтором",
+    },
+} as const;
+
+export class CreateTripOutcomeUnknownError extends Error {
+    constructor(cause: unknown) {
+        super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, { cause });
+        this.name = "CreateTripOutcomeUnknownError";
     }
 }

@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import type { CreateTripRequest } from "./trips.schemas.js";
 
 interface VehicleRow {
     id: string;
@@ -63,12 +64,88 @@ export async function assignVehicleQuery(
 }
 interface TripRow {
     id: string;
+    pour_job_id: string;
     vehicle_id: string | null;
     status: string;
     planned_volume_m3: string;
 }
 // vehicleId/tripId сослать на существующий тип
 export async function selectTripById(client: PoolClient, tripId: string) {
-    const sql = `SELECT id, vehicle_id, planned_volume_m3, status FROM trips where id = $1 FOR UPDATE`;
+    const sql = `SELECT id, pour_job_id, vehicle_id, planned_volume_m3, status FROM trips where id = $1 FOR UPDATE`;
     return client.query<TripRow>(sql, [tripId]);
+}
+
+interface PourJobRow {
+    id: string;
+    status: string;
+}
+
+export function selectPourJobForAssignment(client: PoolClient, tripId: string) {
+    return client.query<PourJobRow>(
+        `
+        SELECT id, status FROM pour_jobs
+        WHERE id = (SELECT pour_job_id FROM trips WHERE id = $1)
+        FOR UPDATE`,
+        [tripId],
+    );
+}
+
+export function selectPourJobById(client: PoolClient, pourJobId: string) {
+    return client.query<PourJobRow>(
+        "SELECT id, status FROM pour_jobs WHERE id = $1 FOR UPDATE",
+        [pourJobId],
+    );
+}
+
+// Вызывать после блокировки заливки; арифметика NUMERIC остаётся в PostgreSQL.
+export function selectRemainingVolume(
+    client: PoolClient,
+    pourJobId: string,
+    volume: number,
+) {
+    return client.query<{ remaining_volume_m3: string; fits: boolean }>(
+        `
+        SELECT
+            remaining_volume_m3,
+            remaining_volume_m3 >= $2::numeric AS fits
+        FROM (
+            SELECT
+                p.total_volume_m3 - COALESCE((
+                    SELECT
+                        SUM(
+                            CASE
+                                WHEN t.status IN ('PLANNED', 'LOADING') THEN t.planned_volume_m3
+                                ELSE t.loaded_volume_m3
+                            END
+                        )
+                    FROM trips t
+                    WHERE t.pour_job_id = p.id AND t.status NOT IN ('CANCELLED', 'FAILED')
+                ), 0) AS remaining_volume_m3
+            FROM pour_jobs p
+            WHERE p.id = $1
+        ) AS allocation`,
+        [pourJobId, volume],
+    );
+}
+
+export function insertTrip(client: PoolClient, input: CreateTripRequest) {
+    return client.query<{ id: string }>(
+        `
+        INSERT INTO trips (
+            pour_job_id,
+            planned_volume_m3,
+            planned_loading_start_at,
+            planned_site_arrival_at,
+            status,
+            vehicle_id
+        )
+        VALUES ($1, $2, $3, $4, 'PLANNED', null)
+        RETURNING id`,
+        [
+            input.pour_job_id,
+            input.planned_volume_m3,
+            input.planned_loading_start_at,
+            input.planned_site_arrival_at,
+        ],
+    );
 }
