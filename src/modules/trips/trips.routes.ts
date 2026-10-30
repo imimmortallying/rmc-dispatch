@@ -40,8 +40,7 @@ import {
 
 // 4) Выполнено: в обоих роутах сначала успех с return, затем обработка отказов без else.
 
-// 5)
-// в одном роуте ошибка это failure, а в другом apiError
+// 5) Выполнено: в обоих роутах ожидаемый отказ называется failure.
 
 // 6) !Number.isFinite(loadingAt.getTime()) - что за проверка и что за методы
 
@@ -135,9 +134,9 @@ async function tripsRoutes(fastify: FastifyInstance) {
                 });
             }
 
-            const apiError =
+            const failure =
                 ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES[result.code];
-            return reply.status(apiError.status).send(apiError.body);
+            return reply.status(failure.status).send(failure.body);
         },
     );
 }
