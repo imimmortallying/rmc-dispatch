@@ -9,8 +9,8 @@
         "lint:sql": "sqlfluff lint migrations/",
         "fix:sql": "sqlfluff fix migrations/ --force",
         "build": "tsc -p tsconfig.json",
-        "lint:objects": "eslint src/",
-        "fix:objects": "eslint src/ --fix",
+        "lint": "eslint src/",
+        "lint:fix": "eslint src/ --fix",
         "test": "npm run build && node --test tests",
         "start": "node --env-file=.env dist/index.js",
         "dev": "tsx watch --env-file=.env src/index.ts | pino-pretty --colorize"
