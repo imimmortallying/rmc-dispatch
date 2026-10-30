@@ -4,7 +4,7 @@ import {
     type AssignVehicleToTripFailureResponseBody,
     type AssignVehicleToTripOutcomeUnknownResponseBody,
     CREATE_TRIP_FAILURE_RESPONSES,
-    CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE,
+    type CreateTripOutcomeUnknownResponseBody,
     type CreateTripFailureResponseBody,
 } from "./trips.errors.js";
 import type {
@@ -36,10 +36,7 @@ import {
 //     tripId: string,
 // )
 
-// 3) может typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body заменить на переменную, а не typeof?
-// "5xx":
-//     | InternalErrorBody
-//     | typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
+// 3) Выполнено: тип CreateTripOutcomeUnknownResponseBody объявлен в trips.errors.ts.
 
 // 4) можно ли попробовать поддерживать однотипную структуру роутов.
 // а то в одном if (ok) и в конце
@@ -86,7 +83,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
             "4xx": CreateTripFailureResponseBody | ValidationErrorBody;
             "5xx":
                 | InternalErrorBody
-                | typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
+                | CreateTripOutcomeUnknownResponseBody;
         };
     }>(
         "/trips",

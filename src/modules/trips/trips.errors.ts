@@ -106,6 +106,9 @@ export const CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE = {
     },
 } as const;
 
+export type CreateTripOutcomeUnknownResponseBody =
+    typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
+
 export class CreateTripOutcomeUnknownError extends Error {
     constructor(cause: unknown) {
         super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, {
