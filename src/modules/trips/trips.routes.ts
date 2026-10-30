@@ -42,7 +42,7 @@ import {
 
 // 5) Выполнено: в обоих роутах ожидаемый отказ называется failure.
 
-// 6) !Number.isFinite(loadingAt.getTime()) - что за проверка и что за методы
+// 6) Выполнено: проверка Date вынесена в общий isValidDate (shared/date-time.ts).
 
 // 7) PourJobRow вручную задаем поля, а не выводим их из бд. Этот вопрос уже обсуждался, не забыть
 
@@ -50,13 +50,7 @@ import {
 // т.е нужно вспомнить, что должна быть заливка, затем проверить объемы и т.п, проверить статус. Эта логика где-то должна быть описана, чтобы
 // не приходилось вспоминать и каждый раз ее выводить. Может она уже где-то есть
 
-// 9) createdResult = await insertTrip. planned_loading_start_at: loadingAt.toISOString()
-// получается, planned_loading_start_at и второе число перед тем, как передаем в бд,
-// сначала получили input.planned_loading_start_at, его обернули в new Date и назвали loadingAt
-// а потом еще и toISOString()
-// а проверку делаем через !Number.isFinite(loadingAt.getTime()).
-
-// затем в const trip опять делаем loadingAt.toISOString()
+// 9) Выполнено: даты проверяются как Date, затем один раз переводятся в ISO для БД и ответа.
 
 // 10) insertTrip. Что за RETURNING id. Хотя понятно, просто я такого не видел раньше
 

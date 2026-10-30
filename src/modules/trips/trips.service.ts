@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { rollback, RollbackError } from "../../db/rollback.js";
+import { isValidDate } from "../../shared/date-time.js";
 import {
     assignVehicleQuery,
     selectAssignedVehicle,
@@ -198,19 +199,22 @@ export const createTrip = async (
     pool: Pool,
     input: CreateTripRequest,
 ): Promise<CreateTripResult> => {
-    const loadingAt = new Date(input.planned_loading_start_at);
-    const arrivalAt = new Date(input.planned_site_arrival_at);
+    const plannedLoadingStartAt = new Date(input.planned_loading_start_at);
+    const plannedSiteArrivalAt = new Date(input.planned_site_arrival_at);
 
     if (
-        !Number.isFinite(loadingAt.getTime()) ||
-        !Number.isFinite(arrivalAt.getTime()) ||
-        arrivalAt <= loadingAt
+        !isValidDate(plannedLoadingStartAt) ||
+        !isValidDate(plannedSiteArrivalAt) ||
+        plannedSiteArrivalAt <= plannedLoadingStartAt
     ) {
         return {
             ok: false,
             code: "TRIP_INVALID_SCHEDULE",
         };
     }
+
+    const plannedLoadingStartAtIso = plannedLoadingStartAt.toISOString();
+    const plannedSiteArrivalAtIso = plannedSiteArrivalAt.toISOString();
 
     const client = await pool.connect();
     let destroyClient = false;
@@ -260,8 +264,8 @@ export const createTrip = async (
         // Один вызов создаёт один элемент плана; назначение машины — отдельная операция.
         const createdResult = await insertTrip(client, {
             ...input,
-            planned_loading_start_at: loadingAt.toISOString(),
-            planned_site_arrival_at: arrivalAt.toISOString(),
+            planned_loading_start_at: plannedLoadingStartAtIso,
+            planned_site_arrival_at: plannedSiteArrivalAtIso,
         });
 
         const created = createdResult.rows[0];
@@ -275,8 +279,8 @@ export const createTrip = async (
             status: "PLANNED",
             vehicle_id: null,
             planned_volume_m3: input.planned_volume_m3,
-            planned_loading_start_at: loadingAt.toISOString(),
-            planned_site_arrival_at: arrivalAt.toISOString(),
+            planned_loading_start_at: plannedLoadingStartAtIso,
+            planned_site_arrival_at: plannedSiteArrivalAtIso,
         };
         isCommitStarted = true;
         await client.query("COMMIT");
