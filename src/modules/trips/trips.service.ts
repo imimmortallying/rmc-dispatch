@@ -195,6 +195,10 @@ type CreateTripResult =
           remainingVolumeM3: string;
       };
 
+/**
+ * Создание запланированного рейса без автомобиля.
+ * [TX-04: требования и порядок проверок](../../../docs/06_TRANSACTION_SCENARIOS.md#tx04-create-trip-requirements).
+ */
 export const createTrip = async (
     pool: Pool,
     input: CreateTripRequest,
