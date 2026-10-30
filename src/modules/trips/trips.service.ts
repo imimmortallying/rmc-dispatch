@@ -17,15 +17,18 @@ import {
     CreateTripOutcomeUnknownError,
     type CreateTripFailureCode,
 } from "./trips.errors.js";
-import type { CreateTripRequest, CreateTripResponse } from "./trips.schemas.js";
+import type {
+    CreateTripRequest,
+    CreateTripResponse,
+    IAssignVehicleToTripResponse,
+} from "./trips.schemas.js";
 
 const MAX_ASSIGNMENT_ATTEMPTS = 2;
 
 type AssignVehicleToTripResult =
     | {
           ok: true;
-          tripId: string;
-          vehicleId: string;
+          assignment: IAssignVehicleToTripResponse;
       }
     | {
           ok: false;
@@ -142,8 +145,10 @@ export const assignVehicleToTrip = async (
             await client.query("COMMIT");
             return {
                 ok: true,
-                tripId,
-                vehicleId,
+                assignment: {
+                    trip_id: tripId,
+                    vehicle_id: vehicleId,
+                },
             };
         } catch (error) {
             if (isCommitStarted) {

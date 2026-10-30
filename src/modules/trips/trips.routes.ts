@@ -59,7 +59,7 @@ import {
 
 // 13) Выполнено: ESLint требует переносы объектов и их полей; исправление при сохранении TypeScript.
 
-// 14) в обоих роутах встречаются записи вида trip_id: result.tripId. Может, сделать в одном стиле везде?
+// 14) Выполнено: сервисы формируют успешные ответы с полями snake_case, роуты отправляют их целиком.
 
 async function tripsRoutes(fastify: FastifyInstance) {
     fastify.post<{
@@ -120,10 +120,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
             const result = await assignVehicleToTrip(pool, tripId);
 
             if (result.ok) {
-                return reply.status(200).send({
-                    trip_id: result.tripId,
-                    vehicle_id: result.vehicleId,
-                });
+                return reply.status(200).send(result.assignment);
             }
 
             const failure =
