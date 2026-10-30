@@ -32,6 +32,10 @@ type AssignVehicleToTripResult =
           code: AssignVehicleToTripFailureCode;
       };
 
+/**
+ * Назначение подходящей свободной машины существующему рейсу.
+ * [TX-02: требования и порядок проверок](../../../docs/06_TRANSACTION_SCENARIOS.md#tx02-assign-vehicle-requirements).
+ */
 export const assignVehicleToTrip = async (
     pool: Pool,
     tripId: string,
