@@ -9,6 +9,8 @@
         "lint:sql": "sqlfluff lint migrations/",
         "fix:sql": "sqlfluff fix migrations/ --force",
         "build": "tsc -p tsconfig.json",
+        "lint:objects": "eslint src/",
+        "fix:objects": "eslint src/ --fix",
         "test": "npm run build && node --test tests",
         "start": "node --env-file=.env dist/index.js",
         "dev": "tsx watch --env-file=.env src/index.ts | pino-pretty --colorize"
@@ -25,8 +27,13 @@
     },
     "type": "module",
     "devDependencies": {
+        "@babel/core": "^7.29.7",
+        "@babel/eslint-parser": "^7.29.9",
+        "@babel/plugin-syntax-typescript": "^7.29.7",
+        "@stylistic/eslint-plugin": "^5.10.0",
         "@types/node": "^26.6.4",
         "@types/pg": "^8.23.1",
+        "eslint": "^9.39.5",
         "json-schema-to-ts": "^3.1.1",
         "pino-pretty": "^13.2.0",
         "tsx": "^4.23.15",

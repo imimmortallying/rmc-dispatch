@@ -123,7 +123,10 @@ export function selectRemainingVolume(
     pourJobId: string,
     volume: number,
 ) {
-    return client.query<{ remaining_volume_m3: string; fits: boolean }>(
+    return client.query<{
+        remaining_volume_m3: string;
+        fits: boolean;
+    }>(
         `
         SELECT
             remaining_volume_m3,

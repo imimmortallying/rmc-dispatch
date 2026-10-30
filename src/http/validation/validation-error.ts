@@ -25,7 +25,9 @@ export class RequestValidationError extends Error {
         readonly fields: ValidationFieldError[],
         errors: FastifySchemaValidationError[],
     ) {
-        super(HTTP_ERRORS.VALIDATION_ERROR.body.message, { cause: errors });
+        super(HTTP_ERRORS.VALIDATION_ERROR.body.message, {
+            cause: errors,
+        });
         this.name = "RequestValidationError";
     }
 }
@@ -38,7 +40,10 @@ export function formatValidationErrors(
         const keyword = error.keyword;
         if (!isKnownValidationKeyword(keyword)) {
             const field = prepareField(error.instancePath);
-            return { field, code: "INVALID_VALUE" };
+            return {
+                field,
+                code: "INVALID_VALUE",
+            };
         }
 
         switch (keyword) {
@@ -49,19 +54,31 @@ export function formatValidationErrors(
                         `${error.instancePath}/${error.params.missingProperty}`,
                     );
                 }
-                return { field, code: "REQUIRED" };
+                return {
+                    field,
+                    code: "REQUIRED",
+                };
             }
             case VALIDATION_KEYWORDS.PATTERN: {
                 const field = prepareField(error.instancePath);
-                return { field, code: "INVALID_FORMAT" };
+                return {
+                    field,
+                    code: "INVALID_FORMAT",
+                };
             }
             case VALIDATION_KEYWORDS.MAX_LENGTH: {
                 const field = prepareField(error.instancePath);
-                return { field, code: "TOO_LONG" };
+                return {
+                    field,
+                    code: "TOO_LONG",
+                };
             }
             case VALIDATION_KEYWORDS.FORMAT: {
                 const field = prepareField(error.instancePath);
-                return { field, code: "INVALID_FORMAT" };
+                return {
+                    field,
+                    code: "INVALID_FORMAT",
+                };
             }
             default: {
                 const unhandled: never = keyword;

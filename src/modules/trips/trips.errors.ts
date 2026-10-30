@@ -1,7 +1,10 @@
 export const ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES = {
     POUR_JOB_INVALID_STATUS: {
         status: 409,
-        body: { code: "POUR_JOB_INVALID_STATUS", message: "Состояние заливки не допускает назначение автомобиля" },
+        body: {
+            code: "POUR_JOB_INVALID_STATUS",
+            message: "Состояние заливки не допускает назначение автомобиля",
+        },
     },
     NO_AVAILABLE_VEHICLE: {
         status: 409,
@@ -53,7 +56,9 @@ export type AssignVehicleToTripOutcomeUnknownResponseBody =
 
 export class AssignVehicleToTripOutcomeUnknownError extends Error {
     constructor(cause: unknown) {
-        super(ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, { cause });
+        super(ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, {
+            cause,
+        });
         this.name = "AssignVehicleToTripOutcomeUnknownError";
     }
 }
@@ -61,19 +66,31 @@ export class AssignVehicleToTripOutcomeUnknownError extends Error {
 export const CREATE_TRIP_FAILURE_RESPONSES = {
     NO_POUR_JOB_FOUND: {
         status: 404,
-        body: { code: "NO_POUR_JOB_FOUND", message: "Заливка с таким id не найдена" },
+        body: {
+            code: "NO_POUR_JOB_FOUND",
+            message: "Заливка с таким id не найдена",
+        },
     },
     POUR_JOB_INVALID_STATUS: {
         status: 409,
-        body: { code: "POUR_JOB_INVALID_STATUS", message: "Состояние заливки не допускает создание рейса" },
+        body: {
+            code: "POUR_JOB_INVALID_STATUS",
+            message: "Состояние заливки не допускает создание рейса",
+        },
     },
     POUR_JOB_VOLUME_EXCEEDED: {
         status: 409,
-        body: { code: "POUR_JOB_VOLUME_EXCEEDED", message: "Объём рейса превышает нераспределённый остаток заливки" },
+        body: {
+            code: "POUR_JOB_VOLUME_EXCEEDED",
+            message: "Объём рейса превышает нераспределённый остаток заливки",
+        },
     },
     TRIP_INVALID_SCHEDULE: {
         status: 400,
-        body: { code: "TRIP_INVALID_SCHEDULE", message: "Прибытие должно быть позже начала загрузки" },
+        body: {
+            code: "TRIP_INVALID_SCHEDULE",
+            message: "Прибытие должно быть позже начала загрузки",
+        },
     },
 } as const;
 
@@ -91,7 +108,9 @@ export const CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE = {
 
 export class CreateTripOutcomeUnknownError extends Error {
     constructor(cause: unknown) {
-        super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, { cause });
+        super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, {
+            cause,
+        });
         this.name = "CreateTripOutcomeUnknownError";
     }
 }

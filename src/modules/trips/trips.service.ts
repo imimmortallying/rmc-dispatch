@@ -180,7 +180,10 @@ export const assignVehicleToTrip = async (
 };
 
 type CreateTripResult =
-    | { ok: true; trip: CreateTripResponse }
+    | {
+          ok: true;
+          trip: CreateTripResponse;
+      }
     | {
           ok: false;
           code: Exclude<CreateTripFailureCode, "POUR_JOB_VOLUME_EXCEEDED">;
@@ -277,7 +280,10 @@ export const createTrip = async (
         };
         isCommitStarted = true;
         await client.query("COMMIT");
-        return { ok: true, trip };
+        return {
+            ok: true,
+            trip,
+        };
     } catch (error) {
         if (isCommitStarted) {
             destroyClient = true;

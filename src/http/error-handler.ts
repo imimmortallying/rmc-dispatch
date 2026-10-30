@@ -22,7 +22,9 @@ export function handleHttpError(
     request: FastifyRequest,
     reply: FastifyReply,
 ) {
-    request.log.error({ err: error }, "unhandled error");
+    request.log.error({
+        err: error,
+    }, "unhandled error");
 
     let apiError;
     switch (true) {

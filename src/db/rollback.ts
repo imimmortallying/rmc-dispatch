@@ -2,7 +2,9 @@ import type { PoolClient } from "pg";
 
 export class RollbackError extends Error {
     constructor(cause: unknown) {
-        super("Ошибка операции и последующего отката", { cause });
+        super("Ошибка операции и последующего отката", {
+            cause,
+        });
         this.name = "RollbackError";
     }
 }

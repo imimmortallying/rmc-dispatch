@@ -75,7 +75,7 @@ import {
 
 // 12) правильно ли const trip пересобирать руками, чтобы вернуть клиенту?
 
-// 13) { ok: true, trip }; поправить линтер, чтобы объекты не писались в строку
+// 13) Выполнено: ESLint требует переносы объектов и их полей; исправление при сохранении TypeScript.
 
 // 14) в обоих роутах встречаются записи вида trip_id: result.tripId. Может, сделать в одном стиле везде?
 
@@ -89,7 +89,9 @@ async function tripsRoutes(fastify: FastifyInstance) {
                 | InternalErrorBody
                 | typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
         };
-    }>("/trips", { schema: createTripSchema }, async function (req, reply) {
+    }>("/trips", {
+        schema: createTripSchema,
+    }, async function (req, reply) {
         const result = await createTrip(fastify.pg.pool, req.body);
 
         if (result.ok) {
@@ -120,7 +122,9 @@ async function tripsRoutes(fastify: FastifyInstance) {
                 | InternalErrorBody
                 | AssignVehicleToTripOutcomeUnknownResponseBody;
         };
-    }>("/trips/assign", { schema: tripsSchema }, async function (req, reply) {
+    }>("/trips/assign", {
+        schema: tripsSchema,
+    }, async function (req, reply) {
         const tripId = req.body.trip_id;
         const pool = fastify.pg.pool;
 
