@@ -11,6 +11,15 @@ const input = {
     planned_site_arrival_at: "2026-10-23T13:00:00+07:00",
 };
 const rows = (...values) => ({ rows: values, rowCount: values.length });
+const createdRow = id => ({
+    id,
+    pour_job_id: input.pour_job_id,
+    status: "PLANNED",
+    vehicle_id: null,
+    planned_volume_m3: input.planned_volume_m3,
+    planned_loading_start_at: new Date(input.planned_loading_start_at),
+    planned_site_arrival_at: new Date(input.planned_site_arrival_at),
+});
 function scriptedPool(steps) {
     const releases = [];
     const pool = { async connect() {
@@ -33,7 +42,7 @@ test("create: exact remainder, PAUSED planning, UTC dates, no vehicle lookup", a
     const mock = scriptedPool([begin, parent("PAUSED"), allocation(true), {
         sql: /INSERT INTO trips[\s\S]*'PLANNED', NULL/i,
         params: ["1", 8, "2026-10-23T05:00:00.000Z", "2026-10-23T06:00:00.000Z"],
-        result: rows({ id: "9223372036854775807" }),
+        result: rows(createdRow("9223372036854775807")),
     }, { sql: /COMMIT/ }]);
     const result = await createTrip(mock.pool, input);
     assert.equal(result.ok, true);
@@ -69,7 +78,7 @@ test("create: SQL, rollback and commit failures release once without retries", a
         [[begin, { sql: /FROM pour_jobs/, error: sqlError }, { sql: /ROLLBACK/ }], e => e === sqlError, false],
         [[begin, { sql: /FROM pour_jobs/, error: sqlError }, { sql: /ROLLBACK/, error: rollbackError }], e => e instanceof AggregateError && e.errors[0] === sqlError && e.errors[1].cause === rollbackError, true],
         [[begin, { sql: /FROM pour_jobs/, result: rows() }, { sql: /ROLLBACK/, error: rollbackError }], RollbackError, true],
-        [[begin, parent("PLANNED"), allocation(true), { sql: /INSERT/, result: rows({ id: "2" }) }, { sql: /COMMIT/, error: sqlError }], e => e instanceof CreateTripOutcomeUnknownError && e.cause === sqlError, true],
+        [[begin, parent("PLANNED"), allocation(true), { sql: /INSERT/, result: rows(createdRow("2")) }, { sql: /COMMIT/, error: sqlError }], e => e instanceof CreateTripOutcomeUnknownError && e.cause === sqlError, true],
         [[begin, parent("PLANNED"), allocation(true), { sql: /INSERT/, error: sqlError }, { sql: /ROLLBACK/ }], e => e === sqlError, false],
     ];
     for (const [steps, error, destroy] of cases) {
@@ -104,7 +113,7 @@ test("HTTP: validation, creation, volume refusal and unknown commit", async () =
         }
         const schedule = await app.inject({ method: "POST", url: "/trips", payload: { ...input, planned_site_arrival_at: input.planned_loading_start_at } });
         assert.equal(schedule.statusCode, 400); assert.equal(schedule.json().code, "TRIP_INVALID_SCHEDULE");
-        const success = scriptedPool([begin, parent("PAUSED"), allocation(true), { sql: /INSERT/, result: rows({ id: "42" }) }, { sql: /COMMIT/ }]);
+        const success = scriptedPool([begin, parent("PAUSED"), allocation(true), { sql: /INSERT/, result: rows(createdRow("42")) }, { sql: /COMMIT/ }]);
         app.pg.pool.connect = success.pool.connect;
         const r = await app.inject({ method: "POST", url: "/trips", payload: { ...input, extra: true } });
         assert.equal(r.statusCode, 201);
@@ -114,7 +123,7 @@ test("HTTP: validation, creation, volume refusal and unknown commit", async () =
         app.pg.pool.connect = insufficient.pool.connect;
         const refusal = await app.inject({ method: "POST", url: "/trips", payload: input });
         assert.equal(refusal.statusCode, 409); assert.equal(refusal.json().remaining_volume_m3, "8.00"); insufficient.verify();
-        const unknown = scriptedPool([begin, parent("PLANNED"), allocation(true), { sql: /INSERT/, result: rows({ id: "43" }) }, { sql: /COMMIT/, error: new Error("lost response") }]);
+        const unknown = scriptedPool([begin, parent("PLANNED"), allocation(true), { sql: /INSERT/, result: rows(createdRow("43")) }, { sql: /COMMIT/, error: new Error("lost response") }]);
         app.pg.pool.connect = unknown.pool.connect;
         const failed = await app.inject({ method: "POST", url: "/trips", payload: input });
         assert.equal(failed.statusCode, 500); assert.equal(failed.json().code, "TRIP_CREATION_OUTCOME_UNKNOWN"); unknown.verify(true);

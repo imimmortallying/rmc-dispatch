@@ -151,8 +151,18 @@ export function selectRemainingVolume(
     );
 }
 
+interface CreatedTripRow {
+    id: string;
+    pour_job_id: string;
+    status: "PLANNED";
+    vehicle_id: null;
+    planned_volume_m3: CreateTripRequest["planned_volume_m3"];
+    planned_loading_start_at: Date;
+    planned_site_arrival_at: Date;
+}
+
 export function insertTrip(client: PoolClient, input: CreateTripRequest) {
-    return client.query<{ id: string }>(
+    return client.query<CreatedTripRow>(
         `
         INSERT INTO trips (
             pour_job_id,
@@ -163,7 +173,14 @@ export function insertTrip(client: PoolClient, input: CreateTripRequest) {
             vehicle_id
         )
         VALUES ($1, $2, $3, $4, 'PLANNED', null)
-        RETURNING id`,
+        RETURNING
+            id,
+            pour_job_id,
+            status,
+            vehicle_id,
+            planned_volume_m3::integer AS planned_volume_m3,
+            planned_loading_start_at,
+            planned_site_arrival_at`,
         [
             input.pour_job_id,
             input.planned_volume_m3,

@@ -283,12 +283,14 @@ export const createTrip = async (
 
         const trip: CreateTripResponse = {
             trip_id: created.id,
-            pour_job_id: input.pour_job_id,
-            status: "PLANNED",
-            vehicle_id: null,
-            planned_volume_m3: input.planned_volume_m3,
-            planned_loading_start_at: plannedLoadingStartAtIso,
-            planned_site_arrival_at: plannedSiteArrivalAtIso,
+            pour_job_id: created.pour_job_id,
+            status: created.status,
+            vehicle_id: created.vehicle_id,
+            planned_volume_m3: created.planned_volume_m3,
+            planned_loading_start_at:
+                created.planned_loading_start_at.toISOString(),
+            planned_site_arrival_at:
+                created.planned_site_arrival_at.toISOString(),
         };
         isCommitStarted = true;
         await client.query("COMMIT");
