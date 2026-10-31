@@ -35,12 +35,12 @@ function scriptedPool(steps) {
     return { pool, verify(destroy = false) { assert.equal(steps.length, 0); assert.deepEqual(releases, [destroy]); } };
 }
 const begin = { sql: /BEGIN ISOLATION LEVEL READ COMMITTED/ };
-const parent = status => ({ sql: /FROM pour_jobs.*WHERE id = \$1 FOR UPDATE/s, params: ["1"], result: rows({ id: "1", status }) });
+const parent = status => ({ sql: /FROM pour_jobs\s+WHERE id = \$1\s+FOR UPDATE/s, params: ["1"], result: rows({ id: "1", status }) });
 const allocation = fits => ({ sql: /remaining_volume_m3 >= \$1::numeric/, params: [8, "1"], result: rows({ remaining_volume_m3: "8.00", fits }) });
 
 test("create: exact remainder, PAUSED planning, UTC dates, no vehicle lookup", async () => {
     const mock = scriptedPool([begin, parent("PAUSED"), allocation(true), {
-        sql: /INSERT INTO trips[\s\S]*'PLANNED', NULL/i,
+        sql: /INSERT INTO trips[\s\S]*'PLANNED',\s*NULL/i,
         params: ["1", 8, "2026-10-23T05:00:00.000Z", "2026-10-23T06:00:00.000Z"],
         result: rows(createdRow("9223372036854775807")),
     }, { sql: /COMMIT/ }]);
@@ -110,7 +110,7 @@ test("create: SQL, rollback and commit failures release once without retries", a
 test("assignment: parent lock precedes trip lock; PAUSED denies before selecting a vehicle", async () => {
     const mock = scriptedPool([begin,
         { sql: /FROM pour_jobs[\s\S]*SELECT pour_job_id[\s\S]*FOR UPDATE/, result: rows({ id: "1", status: "PAUSED" }) },
-        { sql: /FROM trips.*FOR UPDATE/, result: rows({ id: "2", pour_job_id: "1", status: "PLANNED", vehicle_id: null }) },
+        { sql: /FROM trips[\s\S]*FOR UPDATE/, result: rows({ id: "2", pour_job_id: "1", status: "PLANNED", vehicle_id: null, planned_volume_m3: "8.0" }) },
         { sql: /ROLLBACK/ },
     ]);
     assert.deepEqual(await assignVehicleToTrip(mock.pool, "2"), { ok: false, code: "POUR_JOB_INVALID_STATUS" });

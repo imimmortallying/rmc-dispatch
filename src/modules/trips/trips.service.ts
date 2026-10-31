@@ -3,7 +3,7 @@ import { rollback, RollbackError } from "../../db/rollback.js";
 import { isValidDate } from "../../shared/date-time.js";
 import {
     assignVehicleQuery,
-    selectAssignedVehicle,
+    hasActiveTripForVehicle,
     selectAvailableVehicle,
     selectTripById,
     selectPourJobForAssignment,
@@ -60,13 +60,11 @@ export const assignVehicleToTrip = async (
 
             // Общий порядок: заливка → рейс → машина. Смена статуса заливки
             // должна блокировать ту же строку до изменения связанных рейсов.
-            const pourJobResult = await selectPourJobForAssignment(
+            const pourJob = await selectPourJobForAssignment(
                 client,
                 tripId,
             );
-            const pourJob = pourJobResult.rows[0];
-            const tripResult = await selectTripById(client, tripId);
-            const trip = tripResult.rows[0];
+            const trip = await selectTripById(client, tripId);
 
             if (trip === undefined) {
                 await rollback(client);
@@ -109,11 +107,10 @@ export const assignVehicleToTrip = async (
                 };
             }
 
-            const vehicleResult = await selectAvailableVehicle(
+            const vehicle = await selectAvailableVehicle(
                 client,
                 trip.planned_volume_m3,
             );
-            const vehicle = vehicleResult.rows[0];
 
             if (vehicle === undefined) {
                 await rollback(client);
@@ -128,12 +125,12 @@ export const assignVehicleToTrip = async (
             // Мы заблокировали строку машины в vehicles, но первый запрос мог ещё не видеть назначение в trips.
             // Поэтому отдельным запросом проверяем активные рейсы машины ещё раз.
             // READ COMMITTED позволяет этому запросу увидеть уже завершённое назначение.
-            const activeTripsResult = await selectAssignedVehicle(
+            const hasActiveTrip = await hasActiveTripForVehicle(
                 client,
                 vehicleId,
             );
 
-            if (activeTripsResult.rowCount && activeTripsResult.rowCount > 0) {
+            if (hasActiveTrip) {
                 await rollback(client);
                 remainingAttempts = remainingAttempts - 1;
                 continue;
@@ -235,8 +232,7 @@ export const createTrip = async (
 
     try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-        const pourJob = (await selectPourJobById(client, input.pour_job_id))
-            .rows[0];
+        const pourJob = await selectPourJobById(client, input.pour_job_id);
 
         if (pourJob === undefined) {
             await rollback(client);
@@ -270,16 +266,11 @@ export const createTrip = async (
         }
 
         // Один вызов создаёт один элемент плана; назначение машины — отдельная операция.
-        const createdResult = await insertTrip(client, {
+        const created = await insertTrip(client, {
             ...input,
             planned_loading_start_at: plannedLoadingStartAtIso,
             planned_site_arrival_at: plannedSiteArrivalAtIso,
         });
-
-        const created = createdResult.rows[0];
-        if (created === undefined) {
-            throw new Error("Созданный рейс не возвращён базой данных");
-        }
 
         const trip: CreateTripResponse = {
             trip_id: created.id,

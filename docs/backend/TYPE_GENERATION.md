@@ -1,6 +1,6 @@
 # Генерация типов SQL и API
 
-Обновлено 2026-10-30: выбран PgTyped; расчёт остатка заливки переведён на генерируемый запрос с проверкой результата в repository. Генерацию типов HTTP-контракта подготовить к началу работы фронтенда.
+Обновлено 2026-10-30: все восемь запросов trips переведены на PgTyped с проверкой результата в repository. Генерацию типов HTTP-контракта подготовить к началу работы фронтенда.
 
 ## Два независимых источника типов
 
@@ -15,10 +15,24 @@
 
 Используем [PgTyped](https://pgtyped.dev/docs/): SQL хранится в отдельных файлах, типы параметров и результатов генерируются по работающей PostgreSQL.
 
-### Первый рабочий запрос
+### Запросы trips
 
-- SQL — [remaining-volume.sql](../../src/modules/trips/sql/remaining-volume.sql).
-- Генерируемый тип строки `IRemainingVolumeResult` и функция `remainingVolume` — [remaining-volume.queries.ts](../../src/modules/trips/sql/remaining-volume.queries.ts).
+Все SQL-запросы находятся в `src/modules/trips/sql`, рядом генерируются `*.queries.ts`. В repository нет SQL-строк и ручных типов строк БД. Управление транзакциями (`BEGIN`, `COMMIT`, `ROLLBACK`) остаётся в `pg`.
+
+| Операция repository | Контракт результата |
+| --- | --- |
+| `selectAvailableVehicle`, `selectTripById`, `selectPourJobById`, `selectPourJobForAssignment` | Объект или `undefined`, если ничего не найдено; несколько строк — ошибка |
+| `hasActiveTripForVehicle` | Boolean из `SELECT EXISTS`, включая нормальное значение `false` |
+| `assignVehicleQuery` | Проверяет наличие ровно одной строки `UPDATE RETURNING`; ничего не возвращает |
+| `insertTrip` | Одна созданная поездка из `INSERT RETURNING`; проверяются статус, отсутствие машины и объём |
+| `selectRemainingVolume` | Один объект с остатком и `fits` |
+
+Общие проверки количества строк находятся в `src/db/query-result.ts`. Ошибки контрактов — технические: сервис откатывает транзакцию. Ожидаемое отсутствие сущности обрабатывается бизнес-логикой сервиса.
+
+### Пример: остаток заливки
+
+- SQL — [select-remaining-volume.sql](../../src/modules/trips/sql/select-remaining-volume.sql).
+- Генерируемый тип строки `ISelectRemainingVolumeResult` и функция `selectRemainingVolume` — [select-remaining-volume.queries.ts](../../src/modules/trips/sql/select-remaining-volume.queries.ts).
 - [Repository](../../src/modules/trips/trips.repository.ts) вызывает `.run(params, client)` с клиентом текущей транзакции. Отдельное соединение не открывается.
 - `selectRemainingVolume` вызывается после блокировки существующей заливки. Он возвращает один объект: `remaining_volume_m3: string`, `fits: boolean`. Пустой результат, несколько строк, NULL или неправильные типы обязательных полей дают `RemainingVolumeResultError`. Сервис откатывает транзакцию; это техническая ошибка, а не отказ по объёму.
 - PgTyped оставляет в типе строки `string | null` и `boolean | null`. Repository проверяет значения при выполнении, без принудительного `as` или подсказок `!` на выходные колонки. Сервис не работает с `rows[0]` этого запроса.

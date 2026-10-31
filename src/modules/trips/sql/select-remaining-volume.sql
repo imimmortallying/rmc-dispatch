@@ -1,4 +1,4 @@
-/* @name RemainingVolume */
+/* @name SelectRemainingVolume */
 SELECT
     remaining_volume_m3,
     remaining_volume_m3 >= :volume!::numeric AS fits

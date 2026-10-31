@@ -22,15 +22,6 @@ import {
     type CreateTripResponse,
 } from "./trips.schemas.js";
 
-// todo
-
-// 6) Выполнено: проверка Date вынесена в общий isValidDate (shared/date-time.ts).
-
-// 7) PourJobRow вручную задаем поля, а не выводим их из бд. Этот вопрос уже обсуждался, не забыть
-
-// 11) const created = createdResult.rows[0]; created === undefined
-// опять неочевидная проверка из головы created === undefined
-
 async function tripsRoutes(fastify: FastifyInstance) {
     fastify.post<{
         Body: CreateTripRequest;

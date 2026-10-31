@@ -20,3 +20,7 @@ capitalisation_policy = lower
 
 [sqlfluff:rules:capitalisation.functions]
 capitalisation_policy = lower
+
+[sqlfluff:rules:references.special_chars]
+# PgTyped uses ! in column aliases to mark non-null results.
+additional_allowed_characters = !
