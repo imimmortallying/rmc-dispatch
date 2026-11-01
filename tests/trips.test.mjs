@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp } from "../dist/app.js";
 import { createTrip, assignVehicleToTrip } from "../dist/modules/trips/trips.service.js";
-import { CreateTripOutcomeUnknownError, RemainingVolumeResultError } from "../dist/modules/trips/trips.errors.js";
+import {
+    ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES,
+    ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE,
+    CREATE_TRIP_FAILURE_RESPONSES,
+    CreateTripOutcomeUnknownError,
+    RemainingVolumeResultError,
+} from "../dist/modules/trips/trips.errors.js";
+import { HTTP_ERRORS } from "../dist/http/errors.js";
 import { RollbackError } from "../dist/db/rollback.js";
 
 const input = {
@@ -145,5 +152,85 @@ test("HTTP: validation, creation, volume refusal and unknown commit", async () =
         app.pg.pool.connect = unknown.pool.connect;
         const failed = await app.inject({ method: "POST", url: "/trips", payload: input });
         assert.equal(failed.statusCode, 500); assert.equal(failed.json().code, "TRIP_CREATION_OUTCOME_UNKNOWN"); unknown.verify(true);
+    } finally { await app.close(); }
+});
+
+test("HTTP: both routes preserve validation, invalid JSON and internal error responses", async () => {
+    const app = buildApp(); app.log.level = "silent";
+    try {
+        await app.ready();
+        for (const [url, payload] of [["/trips", input], ["/trips/assign", { trip_id: "2" }]]) {
+            app.pg.pool.connect = async () => assert.fail("Invalid body reached database");
+            const invalid = await app.inject({ method: "POST", url, payload: {} });
+            assert.equal(invalid.statusCode, 400);
+            assert.deepEqual(invalid.json(), {
+                ...HTTP_ERRORS.VALIDATION_ERROR.body,
+                fields: [{ field: url === "/trips" ? "pour_job_id" : "trip_id", code: "REQUIRED" }],
+            });
+            const broken = await app.inject({ method: "POST", url, payload: "{", headers: { "content-type": "application/json" } });
+            assert.equal(broken.statusCode, 400);
+            assert.deepEqual(broken.json(), HTTP_ERRORS.INVALID_JSON.body);
+            app.pg.pool.connect = async () => { throw new Error("private database details"); };
+            const internal = await app.inject({ method: "POST", url, payload });
+            assert.equal(internal.statusCode, 500);
+            assert.deepEqual(internal.json(), HTTP_ERRORS.INTERNAL_ERROR.body);
+        }
+    } finally { await app.close(); }
+});
+
+test("HTTP: every business refusal preserves its body and the remaining volume", async () => {
+    const app = buildApp(); app.log.level = "silent";
+    const plannedTrip = { id: "2", pour_job_id: "1", status: "PLANNED", vehicle_id: null, planned_volume_m3: "8.0" };
+    const assignmentParent = status => ({ sql: /FROM pour_jobs/, result: rows({ id: "1", status }) });
+    const trip = value => ({ sql: /FROM trips/, result: rows(value) });
+    const cases = [
+        ["/trips", input, [parent("COMPLETED")], CREATE_TRIP_FAILURE_RESPONSES.POUR_JOB_INVALID_STATUS],
+        ["/trips", input, [{ sql: /FROM pour_jobs/, result: rows() }], CREATE_TRIP_FAILURE_RESPONSES.NO_POUR_JOB_FOUND],
+        ["/trips", input, [parent("PLANNED"), allocation(false)], {
+            status: 409, body: { ...CREATE_TRIP_FAILURE_RESPONSES.POUR_JOB_VOLUME_EXCEEDED.body, remaining_volume_m3: "8.00" },
+        }],
+        ["/trips/assign", { trip_id: "2" }, [assignmentParent("PLANNED"), { sql: /FROM trips/, result: rows() }], ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES.NO_TRIP_FOUND],
+        ["/trips/assign", { trip_id: "2" }, [assignmentParent("PLANNED"), trip({ ...plannedTrip, status: "LOADING" })], ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES.TRIP_INVALID_STATUS],
+        ["/trips/assign", { trip_id: "2" }, [assignmentParent("PLANNED"), trip({ ...plannedTrip, vehicle_id: "7" })], ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES.TRIP_ALREADY_ASSIGNED],
+        ["/trips/assign", { trip_id: "2" }, [assignmentParent("PAUSED"), trip(plannedTrip)], ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES.POUR_JOB_INVALID_STATUS],
+        ["/trips/assign", { trip_id: "2" }, [assignmentParent("PLANNED"), trip(plannedTrip), { sql: /FROM vehicles/, result: rows() }], ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES.NO_AVAILABLE_VEHICLE],
+    ];
+    try {
+        await app.ready();
+        for (const [url, payload, steps, expected] of cases) {
+            const mock = scriptedPool([begin, ...steps, { sql: /ROLLBACK/ }]);
+            app.pg.pool.connect = mock.pool.connect;
+            const response = await app.inject({ method: "POST", url, payload });
+            assert.equal(response.statusCode, expected.status);
+            assert.deepEqual(response.json(), expected.body);
+            mock.verify();
+        }
+        const schedule = await app.inject({ method: "POST", url: "/trips", payload: { ...input, planned_site_arrival_at: input.planned_loading_start_at } });
+        assert.equal(schedule.statusCode, 400);
+        assert.deepEqual(schedule.json(), CREATE_TRIP_FAILURE_RESPONSES.TRIP_INVALID_SCHEDULE.body);
+    } finally { await app.close(); }
+});
+
+test("HTTP: assignment preserves BIGINT strings and unknown commit responses", async () => {
+    const app = buildApp(); app.log.level = "silent";
+    const tripId = "9223372036854775807";
+    const vehicleId = "9223372036854775806";
+    try {
+        await app.ready();
+        for (const commitError of [undefined, new Error("lost commit response")]) {
+            const mock = scriptedPool([begin,
+                { sql: /FROM pour_jobs/, result: rows({ id: "1", status: "PLANNED" }) },
+                { sql: /FROM trips/, result: rows({ id: tripId, pour_job_id: "1", status: "PLANNED", vehicle_id: null, planned_volume_m3: "8.0" }) },
+                { sql: /FROM vehicles/, result: rows({ id: vehicleId }) },
+                { sql: /SELECT EXISTS/, result: rows({ is_assigned: false }) },
+                { sql: /UPDATE trips/, result: rows({ id: tripId, vehicle_id: vehicleId }) },
+                { sql: /COMMIT/, error: commitError },
+            ]);
+            app.pg.pool.connect = mock.pool.connect;
+            const response = await app.inject({ method: "POST", url: "/trips/assign", payload: { trip_id: tripId } });
+            assert.equal(response.statusCode, commitError ? 500 : 200);
+            assert.deepEqual(response.json(), commitError ? ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE.body : { trip_id: tripId, vehicle_id: vehicleId });
+            mock.verify(Boolean(commitError));
+        }
     } finally { await app.close(); }
 });

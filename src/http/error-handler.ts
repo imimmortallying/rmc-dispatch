@@ -4,9 +4,24 @@ import {
     AssignVehicleToTripOutcomeUnknownError,
     CreateTripOutcomeUnknownError,
     CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE,
+    type AssignVehicleToTripOutcomeUnknownResponseBody,
+    type CreateTripOutcomeUnknownResponseBody,
 } from "../modules/trips/trips.errors.js";
-import { HTTP_ERRORS } from "./errors.js";
+import {
+    HTTP_ERRORS,
+    type InternalErrorBody,
+    type InvalidJsonBody,
+    type ValidationErrorBody,
+} from "./errors.js";
 import { RequestValidationError } from "./validation/validation-error.js";
+
+type HttpErrorReply = {
+    400: InvalidJsonBody | ValidationErrorBody;
+    500:
+        | InternalErrorBody
+        | AssignVehicleToTripOutcomeUnknownResponseBody
+        | CreateTripOutcomeUnknownResponseBody;
+};
 
 function isInvalidJsonBodyError(error: unknown): boolean {
     return (
@@ -20,7 +35,7 @@ function isInvalidJsonBodyError(error: unknown): boolean {
 export function handleHttpError(
     error: unknown,
     request: FastifyRequest,
-    reply: FastifyReply,
+    reply: FastifyReply<{ Reply: HttpErrorReply }>,
 ) {
     request.log.error({
         err: error,

@@ -23,6 +23,7 @@ export const HTTP_ERRORS = {
 } as const;
 
 export type InternalErrorBody = typeof HTTP_ERRORS.INTERNAL_ERROR.body;
+export type InvalidJsonBody = typeof HTTP_ERRORS.INVALID_JSON.body;
 
 export interface ValidationFieldError {
     field: string;

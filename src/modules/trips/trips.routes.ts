@@ -2,15 +2,9 @@ import type { FastifyInstance } from "fastify";
 import {
     ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES,
     type AssignVehicleToTripFailureResponseBody,
-    type AssignVehicleToTripOutcomeUnknownResponseBody,
     CREATE_TRIP_FAILURE_RESPONSES,
-    type CreateTripOutcomeUnknownResponseBody,
     type CreateTripFailureResponseBody,
 } from "./trips.errors.js";
-import type {
-    InternalErrorBody,
-    ValidationErrorBody,
-} from "../../http/errors.js";
 
 import { assignVehicleToTrip, createTrip } from "./trips.service.js";
 import {
@@ -27,8 +21,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
         Body: CreateTripRequest;
         Reply: {
             201: CreateTripResponse;
-            "4xx": CreateTripFailureResponseBody | ValidationErrorBody;
-            "5xx": InternalErrorBody | CreateTripOutcomeUnknownResponseBody;
+            "4xx": CreateTripFailureResponseBody;
         };
     }>(
         "/trips",
@@ -62,10 +55,7 @@ async function tripsRoutes(fastify: FastifyInstance) {
         Body: IAssignVehicleToTripRequest;
         Reply: {
             200: IAssignVehicleToTripResponse;
-            "4xx": AssignVehicleToTripFailureResponseBody | ValidationErrorBody;
-            "5xx":
-                | InternalErrorBody
-                | AssignVehicleToTripOutcomeUnknownResponseBody;
+            "4xx": AssignVehicleToTripFailureResponseBody;
         };
     }>(
         "/trips/assign",

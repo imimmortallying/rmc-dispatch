@@ -9,7 +9,7 @@ export interface IAssignVehicleToTripResponse {
     vehicle_id: string;
 }
 
-const bodyJsonSchema = {
+const assignVehicleToTripBodySchema = {
     type: "object",
     required: ["trip_id"],
     properties: {
@@ -22,10 +22,12 @@ const bodyJsonSchema = {
     additionalProperties: false,
 } as const satisfies JSONSchema;
 
-export type IAssignVehicleToTripRequest = FromSchema<typeof bodyJsonSchema>;
+export type IAssignVehicleToTripRequest = FromSchema<
+    typeof assignVehicleToTripBodySchema
+>;
 
 export const assignVehicleToTripSchema = {
-    body: bodyJsonSchema,
+    body: assignVehicleToTripBodySchema,
 };
 
 const createTripBodySchema = {
@@ -58,51 +60,18 @@ const createTripBodySchema = {
     additionalProperties: false,
 } as const satisfies JSONSchema;
 
-const createTripResponseSchema = {
-    type: "object",
-    required: [
-        "trip_id",
-        "pour_job_id",
-        "status",
-        "vehicle_id",
-        "planned_volume_m3",
-        "planned_loading_start_at",
-        "planned_site_arrival_at",
-    ],
-    properties: {
-        trip_id: {
-            type: "string",
-        },
-        pour_job_id: {
-            type: "string",
-        },
-        status: {
-            const: "PLANNED",
-        },
-        vehicle_id: {
-            type: "null",
-        },
-        planned_volume_m3: {
-            type: "number",
-            enum: [2, 4, 6, 8],
-        },
-        planned_loading_start_at: {
-            type: "string",
-            format: "date-time",
-        },
-        planned_site_arrival_at: {
-            type: "string",
-            format: "date-time",
-        },
-    },
-    additionalProperties: false,
-} as const satisfies JSONSchema;
-
 export type CreateTripRequest = FromSchema<typeof createTripBodySchema>;
-export type CreateTripResponse = FromSchema<typeof createTripResponseSchema>;
+
+export interface CreateTripResponse {
+    trip_id: string;
+    pour_job_id: string;
+    status: "PLANNED";
+    vehicle_id: null;
+    planned_volume_m3: CreateTripRequest["planned_volume_m3"];
+    planned_loading_start_at: string;
+    planned_site_arrival_at: string;
+}
+
 export const createTripSchema = {
     body: createTripBodySchema,
-    response: {
-        201: createTripResponseSchema,
-    },
 };
