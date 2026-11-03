@@ -4,11 +4,6 @@ import {
     POSITIVE_BIGINT_PATTERN,
 } from "../../http/validation/positive-bigint.js";
 
-export interface IAssignVehicleToTripResponse {
-    trip_id: string;
-    vehicle_id: string;
-}
-
 const assignVehicleToTripBodySchema = {
     type: "object",
     required: ["trip_id"],
@@ -25,6 +20,11 @@ const assignVehicleToTripBodySchema = {
 export type IAssignVehicleToTripRequest = FromSchema<
     typeof assignVehicleToTripBodySchema
 >;
+
+export interface IAssignVehicleToTripResponse {
+    trip_id: string;
+    vehicle_id: string;
+}
 
 export const assignVehicleToTripSchema = {
     body: assignVehicleToTripBodySchema,
