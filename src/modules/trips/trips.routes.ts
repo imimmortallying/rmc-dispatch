@@ -6,7 +6,8 @@ import {
     type CreateTripFailureResponseBody,
 } from "./trips.errors.js";
 
-import { assignVehicleToTrip, createTrip } from "./trips.service.js";
+import { assignVehicleToTrip } from "./services/assign-vehicle-to-trip.js";
+import { createTrip } from "./services/create-trip.js";
 import {
     assignVehicleToTripSchema,
     type IAssignVehicleToTripRequest,

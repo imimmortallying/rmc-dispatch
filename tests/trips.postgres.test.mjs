@@ -3,7 +3,8 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import pg from "pg";
-import { createTrip, assignVehicleToTrip } from "../dist/modules/trips/trips.service.js";
+import { createTrip } from "../dist/modules/trips/services/create-trip.js";
+import { assignVehicleToTrip } from "../dist/modules/trips/services/assign-vehicle-to-trip.js";
 import { selectRemainingVolume } from "../dist/modules/trips/trips.repository.js";
 import { RemainingVolumeResultError } from "../dist/modules/trips/trips.errors.js";
 

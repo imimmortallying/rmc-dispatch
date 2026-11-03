@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp } from "../dist/app.js";
-import { createTrip, assignVehicleToTrip } from "../dist/modules/trips/trips.service.js";
+import { createTrip } from "../dist/modules/trips/services/create-trip.js";
+import { assignVehicleToTrip } from "../dist/modules/trips/services/assign-vehicle-to-trip.js";
 import {
     ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES,
     ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE,
