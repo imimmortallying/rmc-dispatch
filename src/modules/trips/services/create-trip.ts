@@ -29,7 +29,7 @@ type CreateTripResult =
 
 /**
  * Создание запланированного рейса без автомобиля.
- * [TX-04: требования и порядок проверок](../../../../docs/06_TRANSACTION_SCENARIOS.md#tx04-create-trip-requirements).
+ * [Спецификация создания рейса](../../../../docs/06_TRANSACTION_SCENARIOS.md#create-trip).
  */
 export const createTrip = async (
     pool: Pool,
