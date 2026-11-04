@@ -27,7 +27,7 @@ const MAX_ASSIGNMENT_ATTEMPTS = 2;
 
 /**
  * Назначение подходящей свободной машины существующему рейсу.
- * [TX-02: требования и порядок проверок](../../../../docs/06_TRANSACTION_SCENARIOS.md#tx02-assign-vehicle-requirements).
+ * [Спецификация назначения машины](../../../../docs/OPERATIONS.md#assign-vehicle).
  */
 export const assignVehicleToTrip = async (
     pool: Pool,

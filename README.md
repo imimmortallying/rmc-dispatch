@@ -31,4 +31,4 @@
 - [Правила для агента](AGENTS.md).
 - [Как устроен и пишется backend](docs/ENGINEERING.md).
 - [Доменные правила](docs/DOMAIN.md).
-- [Спецификации существующих операций](docs/06_TRANSACTION_SCENARIOS.md).
+- [Спецификации существующих операций](docs/OPERATIONS.md).
