@@ -2,7 +2,9 @@ import type { FastifySchemaValidationError } from "fastify";
 import {
     HTTP_ERRORS,
     type ValidationFieldError,
+    type ValidationErrorBody,
 } from "../errors.js";
+import { HttpError } from "../http-error.js";
 
 const VALIDATION_KEYWORDS = {
     REQUIRED: "required",
@@ -20,14 +22,23 @@ function isKnownValidationKeyword(
     return Object.values(VALIDATION_KEYWORDS).some((value) => value === keyword);
 }
 
-export class RequestValidationError extends Error {
+export class RequestValidationError extends HttpError<ValidationErrorBody> {
     constructor(
         readonly fields: ValidationFieldError[],
         errors: FastifySchemaValidationError[],
     ) {
-        super(HTTP_ERRORS.VALIDATION_ERROR.body.message, {
-            cause: errors,
-        });
+        super(
+            {
+                status: HTTP_ERRORS.VALIDATION_ERROR.status,
+                body: {
+                    ...HTTP_ERRORS.VALIDATION_ERROR.body,
+                    fields,
+                },
+            },
+            {
+                cause: errors,
+            },
+        );
         this.name = "RequestValidationError";
     }
 }

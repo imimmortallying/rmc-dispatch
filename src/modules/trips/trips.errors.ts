@@ -1,3 +1,5 @@
+import { HttpError } from "../../http/http-error.js";
+
 export const ASSIGN_VEHICLE_TO_TRIP_FAILURE_RESPONSES = {
     POUR_JOB_INVALID_STATUS: {
         status: 409,
@@ -54,9 +56,9 @@ export type AssignVehicleToTripFailureResponseBody =
 export type AssignVehicleToTripOutcomeUnknownResponseBody =
     typeof ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
 
-export class AssignVehicleToTripOutcomeUnknownError extends Error {
+export class AssignVehicleToTripOutcomeUnknownError extends HttpError {
     constructor(cause: unknown) {
-        super(ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, {
+        super(ASSIGN_VEHICLE_TO_TRIP_OUTCOME_UNKNOWN_RESPONSE, {
             cause,
         });
         this.name = "AssignVehicleToTripOutcomeUnknownError";
@@ -109,9 +111,9 @@ export const CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE = {
 export type CreateTripOutcomeUnknownResponseBody =
     typeof CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body;
 
-export class CreateTripOutcomeUnknownError extends Error {
+export class CreateTripOutcomeUnknownError extends HttpError {
     constructor(cause: unknown) {
-        super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE.body.message, {
+        super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE, {
             cause,
         });
         this.name = "CreateTripOutcomeUnknownError";

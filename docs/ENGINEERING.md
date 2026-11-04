@@ -137,11 +137,50 @@ Repository выполняет SQL на переданном клиенте, пр
 
 Ожидаемый бизнес-отказ возвращается из сервиса как `{ ok: false, code, ... }`. Роут выбирает HTTP-статус и отправляет `{ code, message }` с дополнительными полями по спецификации. Готовые ответы хранятся в `<name>.errors.ts`; клиент различает отказы по стабильному `code`, а не по тексту сообщения.
 
-Технические исключения выходят из сервиса после очистки ресурсов. Fastify передаёт их в [handleHttpError](../src/http/error-handler.ts), подключённый через `app.setErrorHandler(handleHttpError)` в [app.ts](../src/app.ts). Сюда также поступают ошибки разбора и валидации запроса до вызова роута. Внутренние детали пишутся в лог запроса и не передаются клиенту.
+Обработка подключается в [src/app.ts](../src/app.ts). Этот файл собирает экземпляр Fastify: регистрирует БД, маршруты, проверку запросов и обработчики ошибок. Запуск сетевого сервера через `listen()` находится отдельно в [src/index.ts](../src/index.ts).
 
-Обработчик вручную сопоставляет известную ошибку с ответом нашего API. Например, код Fastify `FST_ERR_CTP_INVALID_JSON_BODY` превращается в `400 INVALID_JSON`. Для ошибки схемы возвращается `400 VALIDATION_ERROR`, для неизвестного коммита — специальный код операции. Все нераспознанные исключения попадают в `default` и получают `500 INTERNAL_ERROR`; перечислить заранее все исключения нельзя.
+```ts
+app.setSchemaErrorFormatter(formatValidationErrors);
+app.setErrorHandler(handleHttpError);
+```
 
-`HttpErrorReply` проверяет статусы и тела, отправляемые общим обработчиком; `Reply` роута проверяет его собственные вызовы `reply.send()`. Полный HTTP-контракт включает оба набора ответов. Типы не доказывают полноту ветвления: при добавлении специальной обработки обновляем тип ответа и проверку соответствующего случая.
+Здесь передаются ссылки на функции. Они не выполняются при регистрации: Fastify запоминает их и вызывает при соответствующей ошибке.
+
+- `setSchemaErrorFormatter` задаёт, как превратить нарушения JSON Schema в объект ошибки. Наша [formatValidationErrors](../src/http/validation/validation-error.ts) получает список нарушений Ajv и возвращает `RequestValidationError` с массивом `fields`. Форматтер не отправляет HTTP-ответ.
+- `setErrorHandler` задаёт функцию, которая получает ошибку, запрос и `reply`, выбирает HTTP-статус и отправляет ответ. Это наш [handleHttpError](../src/http/error-handler.ts). В него Fastify передаёт и `RequestValidationError`, и ошибки разбора JSON, и исключения из роута, сервиса и repository, дошедшие до Fastify.
+
+Пути ошибок различаются:
+
+```text
+Нарушена схема запроса → Ajv → formatValidationErrors → RequestValidationError → handleHttpError
+Сломан JSON → ошибка парсера Fastify → handleHttpError
+Ошибка SQL → очистка ресурсов в сервисе → исключение → handleHttpError
+```
+
+Внутренние детали ошибки пишутся в лог запроса и не передаются клиенту.
+
+Если исключению нужен собственный HTTP-ответ, его класс наследует [HttpError](../src/http/http-error.ts). В `super()` передаётся готовый `response`: `{ status, body: { code, message, ... } }`. TypeScript требует поля `code` и `message`, а конструктор проверяет, что статус — целое число от 400 до 599. Дополнительные поля тела определяются контрактом ошибки. В `body` помещаются только данные для клиента; исходное исключение передаётся отдельно как `cause`.
+
+Класс и готовый ответ операции хранятся в `<name>.errors.ts` её модуля. Например, в [trips.errors.ts](../src/modules/trips/trips.errors.ts):
+
+```ts
+export class CreateTripOutcomeUnknownError extends HttpError {
+    constructor(cause: unknown) {
+        super(CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE, { cause });
+        this.name = "CreateTripOutcomeUnknownError";
+    }
+}
+```
+
+Общий `handleHttpError` проверяет три случая:
+
+1. Исключение наследует `HttpError` — отправляет его `response.status` и `response.body`. Так обрабатываются и исключения модулей, и `RequestValidationError` с ответом `400 VALIDATION_ERROR` и массивом `fields`.
+2. Ошибка парсера Fastify имеет код `FST_ERR_CTP_INVALID_JSON_BODY` — отправляет `400 INVALID_JSON`.
+3. Любое другое исключение — отправляет `500 INTERNAL_ERROR`.
+
+Для нового наследника `HttpError` не нужно менять общий обработчик или добавлять тип в общий список. Обработчик проверяет общую форму тела через `HttpErrorBody`, а допустимый статус проверяется при создании исключения. Единого списка кодов исключений нет: их описания остаются рядом с соответствующими операциями. `Reply` роута по-прежнему перечисляет только ответы, которые отправляет сам роут.
+
+TypeScript не отслеживает полный список выбрасываемых исключений. Если создать обычный `Error`, он получит общий ответ `500 INTERNAL_ERROR`, даже если добавить ему свойство `response`. Поэтому для специального ответа обязательно наследование от `HttpError`. Полный HTTP-контракт операции включает ответы её роута и исключения, которые обрабатываются общим обработчиком.
 
 `VALIDATION_ERROR` содержит `fields: [{ field, code }]`: `REQUIRED`, `INVALID_FORMAT`, `TOO_LONG` или `INVALID_VALUE`; корневое тело обозначается пустым `field`. Общие объекты и типы ответов находятся в [src/http/errors.ts](../src/http/errors.ts), преобразование нарушений схемы — в [validation-error.ts](../src/http/validation/validation-error.ts).
 
