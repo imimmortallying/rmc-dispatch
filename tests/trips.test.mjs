@@ -224,6 +224,7 @@ test("HTTP: assignment preserves BIGINT strings and unknown commit responses", a
                 { sql: /FROM trips/, result: rows({ id: tripId, pour_job_id: "1", status: "PLANNED", vehicle_id: null, planned_volume_m3: "8.0" }) },
                 { sql: /FROM vehicles/, result: rows({ id: vehicleId }) },
                 { sql: /SELECT EXISTS/, result: rows({ is_assigned: false }) },
+                { sql: /pg_advisory_xact_lock/, result: rows({ pg_advisory_xact_lock: "" }) },
                 { sql: /UPDATE trips/, result: rows({ id: tripId, vehicle_id: vehicleId }) },
                 { sql: /COMMIT/, error: commitError },
             ]);

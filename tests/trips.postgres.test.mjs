@@ -5,6 +5,9 @@ import { setTimeout } from "node:timers/promises";
 import pg from "pg";
 import { createTrip } from "../dist/modules/trips/services/create-trip.js";
 import { assignVehicleToTrip } from "../dist/modules/trips/services/assign-vehicle-to-trip.js";
+import { acceptTripLoading } from "../dist/modules/trips/services/accept-trip-loading.js";
+import { startTripLoading } from "../dist/modules/trips/services/start-trip-loading.js";
+import { finishTripLoading } from "../dist/modules/trips/services/finish-trip-loading.js";
 import { selectRemainingVolume } from "../dist/modules/trips/trips.repository.js";
 import { RemainingVolumeResultError } from "../dist/modules/trips/trips.errors.js";
 
@@ -151,6 +154,156 @@ test("PostgreSQL: allocation, concurrency and assignment", { skip: process.env.R
                 await blocker.query("ROLLBACK"); blocker.release();
                 if (assignment) await assignment;
             }
+        });
+        // Штатный цикл РБУ использует ту же изолированную схему.
+        await pool.query("DELETE FROM trips");
+        const vehicle2 = (await pool.query(`INSERT INTO vehicles (plate_number, capacity_m3, vehicle_status)
+            VALUES ('А124АА24', 8, 'operational') RETURNING id`)).rows[0].id;
+        async function queued(pourId, vehicleId = vehicle, at = input.planned_loading_start_at) {
+            const created = await make(pourId);
+            assert.equal(created.ok, true);
+            const id = created.trip.trip_id;
+            await pool.query("UPDATE trips SET vehicle_id=$1, planned_loading_start_at=$2 WHERE id=$3", [vehicleId, at, id]);
+            return id;
+        }
+        const finish = (id, volume = 8) => finishTripLoading(pool, { trip_id: id, loaded_volume_m3: volume });
+        const savedTrip = async id => (await pool.query("SELECT * FROM trips WHERE id=$1", [id])).rows[0];
+        async function waitForLocks(count = 1) {
+            for (let attempt = 0; attempt < 100; attempt++) {
+                const result = await admin.query("SELECT count(*)::int AS count FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'", [schema]);
+                if (result.rows[0].count >= count) return;
+                await setTimeout(20);
+            }
+            assert.fail(`Ожидалось ${count} ожидающих блокировку транзакций`);
+        }
+        await t.test("РБУ: полный цикл, повторные вызовы, недогруз и начало следующего рейса", async () => {
+            const pourId = await pour("16");
+            const a = await queued(pourId); const b = await queued(pourId, vehicle2);
+            assert.equal((await acceptTripLoading(pool, a)).ok, true);
+            assert.equal((await savedTrip(a)).actual_loading_start_at, null);
+            assert.equal((await pool.query("SELECT status, started_at FROM pour_jobs WHERE id=$1", [pourId])).rows[0].status, "PLANNED");
+            assert.deepEqual(await acceptTripLoading(pool, a), { ok: false, code: "TRIP_INVALID_STATUS" });
+            assert.deepEqual(await acceptTripLoading(pool, b), { ok: false, code: "LOADING_POST_BUSY" });
+            assert.deepEqual(await finish(a), { ok: false, code: "TRIP_LOADING_NOT_STARTED" });
+            assert.equal((await startTripLoading(pool, a)).ok, true);
+            const firstStart = (await savedTrip(a)).actual_loading_start_at;
+            const job = (await pool.query("SELECT status, started_at FROM pour_jobs WHERE id=$1", [pourId])).rows[0];
+            assert.equal(job.status, "IN_PROGRESS"); assert.deepEqual(job.started_at, firstStart);
+            assert.deepEqual(await startTripLoading(pool, a), { ok: false, code: "TRIP_LOADING_ALREADY_STARTED" });
+            const result = await finish(a, 6); assert.equal(result.ok, true);
+            const saved = await savedTrip(a);
+            assert.equal(saved.status, "IN_TRANSIT_TO_SITE"); assert.equal(saved.loaded_volume_m3, "6.0");
+            assert.equal(saved.vehicle_id, vehicle); assert.ok(saved.actual_departure_at >= firstStart);
+            assert.deepEqual(await finish(a, 8), { ok: false, code: "TRIP_INVALID_STATUS" });
+            assert.equal((await make(pourId, 2)).ok, true, "Недогруз освобождает 2 м³ для планирования");
+            assert.equal((await acceptTripLoading(pool, b)).ok, true);
+            assert.equal((await startTripLoading(pool, b)).ok, true);
+            assert.deepEqual((await pool.query("SELECT started_at FROM pour_jobs WHERE id=$1", [pourId])).rows[0].started_at, firstStart);
+            await pool.query("UPDATE vehicles SET vehicle_status='maintenance' WHERE id=$1", [vehicle2]);
+            await pool.query("UPDATE pour_jobs SET status='PAUSED', hold_reason='test' WHERE id=$1", [pourId]);
+            assert.equal((await finish(b)).ok, true, "Завершение фиксирует факт даже после паузы и поломки");
+            await pool.query("UPDATE vehicles SET vehicle_status='operational' WHERE id=$1", [vehicle2]);
+        });
+        await pool.query("DELETE FROM trips");
+        await t.test("РБУ: очередь по времени и ID; рейсы без машины не включаются; досрочный приём запрещён", async () => {
+            const p = await pour("32");
+            await make(p); // Рейс без машины имеет меньший ID и не мешает очереди.
+            const a = await queued(p); const b = await queued(p, vehicle2);
+            assert.deepEqual(await acceptTripLoading(pool, b), { ok: false, code: "TRIP_NOT_FIRST_IN_QUEUE" });
+            await pool.query("UPDATE trips SET planned_loading_start_at='2026-10-22T05:00:00Z' WHERE id=$1", [b]);
+            assert.deepEqual(await acceptTripLoading(pool, a), { ok: false, code: "TRIP_NOT_FIRST_IN_QUEUE" });
+            await pool.query("UPDATE trips SET planned_loading_start_at='9999-01-01T00:00:00Z' WHERE vehicle_id IS NOT NULL");
+            assert.deepEqual(await acceptTripLoading(pool, a), { ok: false, code: "TRIP_LOADING_NOT_DUE" });
+            assert.equal((await savedTrip(a)).status, "PLANNED");
+            await pool.query("UPDATE vehicles SET vehicle_status='maintenance' WHERE id=$1", [vehicle]);
+            assert.deepEqual(await acceptTripLoading(pool, a), { ok: false, code: "VEHICLE_NOT_OPERATIONAL" });
+            await pool.query("UPDATE vehicles SET vehicle_status='operational' WHERE id=$1", [vehicle]);
+            await pool.query("UPDATE pour_jobs SET status='PAUSED', hold_reason='test' WHERE id=$1", [p]);
+            assert.deepEqual(await acceptTripLoading(pool, a), { ok: false, code: "POUR_JOB_INVALID_STATUS" });
+        });
+        await pool.query("DELETE FROM trips");
+        await t.test("РБУ: конкурентное принятие одного и разных рейсов оставляет одного владельца поста", async () => {
+            const a = await queued(await pour()); const b = await queued(await pour(), vehicle2);
+            const results = await Promise.all([acceptTripLoading(pool, a), acceptTripLoading(pool, a), acceptTripLoading(pool, b)]);
+            assert.equal(results.filter(r => r.ok).length, 1);
+            assert.ok(results.some(r => r.code === "TRIP_INVALID_STATUS"));
+            assert.equal((await pool.query("SELECT count(*)::int AS count FROM trips WHERE status='LOADING'")).rows[0].count, 1);
+            const starts = await Promise.all([startTripLoading(pool, a), startTripLoading(pool, a)]);
+            assert.equal(starts.filter(r => r.ok).length, 1);
+            assert.equal(starts.find(r => !r.ok).code, "TRIP_LOADING_ALREADY_STARTED");
+            const finishes = await Promise.all([finish(a, 6), finish(a, 8)]);
+            assert.equal(finishes.filter(r => r.ok).length, 1);
+            assert.equal(finishes.find(r => !r.ok).code, "TRIP_INVALID_STATUS");
+            assert.equal((await acceptTripLoading(pool, b)).ok, true);
+        });
+        await pool.query("DELETE FROM trips");
+        await t.test("РБУ: начало ждёт регистрацию паузы или поломки и проверяет сохранённое состояние", async () => {
+            for (const condition of ["pause", "breakdown"]) {
+                const p = await pour(); const a = await queued(p);
+                assert.equal((await acceptTripLoading(pool, a)).ok, true);
+                const blocker = await pool.connect(); let pending;
+                try {
+                    await blocker.query("BEGIN");
+                    if (condition === "pause") {
+                        await blocker.query("UPDATE pour_jobs SET status='PAUSED', hold_reason='test' WHERE id=$1", [p]);
+                    } else {
+                        await blocker.query("UPDATE vehicles SET vehicle_status='maintenance' WHERE id=$1", [vehicle]);
+                    }
+                    pending = startTripLoading(pool, a);
+                    await waitForLocks();
+                    await blocker.query("COMMIT");
+                    assert.deepEqual(await pending, { ok: false, code: condition === "pause" ? "POUR_JOB_INVALID_STATUS" : "VEHICLE_NOT_OPERATIONAL" });
+                    assert.equal((await savedTrip(a)).actual_loading_start_at, null);
+                    assert.equal((await pool.query("SELECT started_at FROM pour_jobs WHERE id=$1", [p])).rows[0].started_at, null);
+                } finally {
+                    await blocker.query("ROLLBACK"); blocker.release();
+                    if (pending) await pending;
+                }
+                await pool.query("DELETE FROM trips");
+                await pool.query("UPDATE vehicles SET vehicle_status='operational' WHERE id=$1", [vehicle]);
+            }
+        });
+        await t.test("РБУ: включение более раннего рейса в очередь видно после ожидания блокировки поста", async () => {
+            const early = await make(await pour()); const late = await queued(await pour(), vehicle2);
+            const blocker = await pool.connect(); let assignment; let acceptance;
+            try {
+                await blocker.query("BEGIN");
+                await blocker.query("SELECT pg_advisory_xact_lock(72401, 1)");
+                assignment = assignVehicleToTrip(pool, early.trip.trip_id);
+                await waitForLocks();
+                acceptance = acceptTripLoading(pool, late);
+                await waitForLocks(2);
+                await blocker.query("COMMIT");
+                assert.equal((await assignment).ok, true);
+                assert.deepEqual(await acceptance, { ok: false, code: "TRIP_NOT_FIRST_IN_QUEUE" });
+            } finally {
+                await blocker.query("ROLLBACK"); blocker.release();
+                await Promise.all([assignment, acceptance].filter(Boolean));
+            }
+        });
+        await pool.query("DELETE FROM trips");
+        await t.test("РБУ: ошибка записи начала заливки откатывает отметку рейса; ошибка завершения сохраняет пост", async () => {
+            const p = await pour(); const a = await queued(p);
+            await acceptTripLoading(pool, a);
+            await pool.query(`CREATE FUNCTION reject_loading_test() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN RAISE EXCEPTION 'test loading failure'; END $$`);
+            await pool.query("CREATE TRIGGER reject_loading_test BEFORE UPDATE ON pour_jobs FOR EACH ROW EXECUTE FUNCTION reject_loading_test()");
+            try {
+                await assert.rejects(() => startTripLoading(pool, a), e => e.code === "P0001");
+                assert.equal((await savedTrip(a)).actual_loading_start_at, null);
+                assert.equal((await pool.query("SELECT status FROM pour_jobs WHERE id=$1", [p])).rows[0].status, "PLANNED");
+            } finally { await pool.query("DROP TRIGGER reject_loading_test ON pour_jobs"); }
+            await startTripLoading(pool, a);
+            await pool.query("CREATE TRIGGER reject_loading_test BEFORE UPDATE ON trips FOR EACH ROW EXECUTE FUNCTION reject_loading_test()");
+            try {
+                await assert.rejects(() => finish(a, 6), e => e.code === "P0001");
+                const saved = await savedTrip(a);
+                assert.equal(saved.status, "LOADING"); assert.equal(saved.loaded_volume_m3, null); assert.equal(saved.actual_departure_at, null);
+            } finally {
+                await pool.query("DROP TRIGGER reject_loading_test ON trips");
+                await pool.query("DROP FUNCTION reject_loading_test()");
+            }
+            assert.equal((await finish(a, 6)).ok, true);
         });
     } finally {
         await pool.end();

@@ -12,6 +12,7 @@ import {
     type AssignVehicleToTripFailureCode,
 } from "../trips.errors.js";
 import type { IAssignVehicleToTripResponse } from "../trips.schemas.js";
+import { lockLoadingPost } from "../loading.repository.js";
 
 type AssignVehicleToTripResult =
     | {
@@ -126,6 +127,7 @@ export const assignVehicleToTrip = async (
                 continue;
             }
 
+            await lockLoadingPost(client);
             await assignVehicleQuery(client, vehicleId, tripId);
 
             isCommitStarted = true;

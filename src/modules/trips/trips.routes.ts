@@ -8,6 +8,7 @@ import {
 
 import { assignVehicleToTrip } from "./services/assign-vehicle-to-trip.js";
 import { createTrip } from "./services/create-trip.js";
+import loadingRoutes from "./loading.routes.js";
 import {
     assignVehicleToTripSchema,
     type IAssignVehicleToTripRequest,
@@ -18,6 +19,7 @@ import {
 } from "./trips.schemas.js";
 
 async function tripsRoutes(fastify: FastifyInstance) {
+    fastify.register(loadingRoutes);
     fastify.post<{
         Body: CreateTripRequest;
         Reply: {
