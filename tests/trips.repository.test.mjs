@@ -2,23 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryResultError } from "../dist/db/query-result.js";
 import {
-    selectAvailableVehicle, selectTripById, selectPourJobById,
-    selectPourJobForAssignment, hasActiveTripForVehicle,
+    selectAvailableVehicle, lockTripById, lockPourJobById,
+    lockPourJobForTrip, hasActiveTripForVehicle,
     assignVehicleQuery, insertTrip,
 } from "../dist/modules/trips/trips.repository.js";
 
 const clientReturning = (...rows) => ({ async query() { return { rows }; } });
 
 test("repository: optional searches distinguish absence from invalid or duplicate rows", async () => {
-    for (const select of [selectAvailableVehicle, selectTripById, selectPourJobById, selectPourJobForAssignment]) {
+    for (const select of [selectAvailableVehicle, lockTripById, lockPourJobById, lockPourJobForTrip]) {
         assert.equal(await select(clientReturning(), "1"), undefined);
-        if (select === selectPourJobById || select === selectPourJobForAssignment) {
+        if (select === lockPourJobById || select === lockPourJobForTrip) {
             await assert.rejects(() => select(clientReturning({ id: null }), "1"), QueryResultError);
         }
         await assert.rejects(() => select(clientReturning({ id: "1" }, { id: "2" }), "1"), QueryResultError);
     }
     const trip = { id: "1", pour_job_id: "2", vehicle_id: null, status: "PLANNED", planned_volume_m3: "8.0" };
-    assert.deepEqual(await selectTripById(clientReturning(trip), "1"), trip);
+    assert.deepEqual(await lockTripById(clientReturning(trip), "1"), trip);
 });
 
 test("repository: active-trip check accepts false and rejects a missing result", async () => {

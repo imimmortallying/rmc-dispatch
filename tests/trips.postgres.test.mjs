@@ -263,7 +263,7 @@ test("PostgreSQL: allocation, concurrency and assignment", { skip: process.env.R
                 await pool.query("UPDATE vehicles SET vehicle_status='operational' WHERE id=$1", [vehicle]);
             }
         });
-        await t.test("РБУ: включение более раннего рейса в очередь видно после ожидания блокировки поста", async () => {
+        await t.test("РБУ: новое назначение видно после ожидания блокировки очереди", async () => {
             const early = await make(await pour()); const late = await queued(await pour(), vehicle2);
             const blocker = await pool.connect(); let assignment; let acceptance;
             try {

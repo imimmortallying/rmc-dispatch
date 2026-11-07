@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { rollback, RollbackError } from "../../../db/rollback.js";
 import { isValidDate } from "../../../shared/date-time.js";
 import {
-    selectPourJobById,
+    lockPourJobById,
     selectRemainingVolume,
     insertTrip,
 } from "../trips.repository.js";
@@ -58,7 +58,7 @@ export const createTrip = async (
 
     try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-        const pourJob = await selectPourJobById(client, input.pour_job_id);
+        const pourJob = await lockPourJobById(client, input.pour_job_id);
 
         if (pourJob === undefined) {
             await rollback(client);

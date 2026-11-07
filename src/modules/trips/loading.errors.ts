@@ -86,15 +86,19 @@ export type LoadingFailureBody =
 
 export class LoadingOutcomeUnknownError extends HttpError {
     constructor(operation: "ACCEPT" | "START" | "FINISH", cause: unknown) {
-        super({
-            status: 500,
-            body: {
-                code: `LOADING_${operation}_OUTCOME_UNKNOWN`,
-                message: "Не удалось подтвердить результат обслуживания. Проверьте состояние рейса перед повтором",
+        super(
+            {
+                status: 500,
+                body: {
+                    code: `LOADING_${operation}_OUTCOME_UNKNOWN`,
+                    message:
+                        "Не удалось подтвердить результат обслуживания. Проверьте состояние рейса перед повтором",
+                },
             },
-        }, {
-            cause,
-        });
+            {
+                cause,
+            },
+        );
         this.name = "LoadingOutcomeUnknownError";
     }
 }

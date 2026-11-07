@@ -1,7 +1,10 @@
 import type { PoolClient } from "pg";
-import { optionalRow, requiredRow, QueryResultError } from "../../db/query-result.js";
-import { selectPourJobForAssignment } from "./trips.repository.js";
-import { lockLoadingPost as lockLoadingPostQuery } from "./sql/lock-loading-post.queries.js";
+import {
+    optionalRow,
+    requiredRow,
+    QueryResultError,
+} from "../../db/query-result.js";
+import { acquireLoadingQueueLock as acquireLoadingQueueLockQuery } from "./sql/acquire-loading-queue-lock.queries.js";
 import {
     selectTripForLoading,
     selectLoadingVehicle as selectLoadingVehicleQuery,
@@ -12,19 +15,21 @@ import {
     finishTripLoading,
 } from "./sql/loading.queries.js";
 
-// Порядок общий с назначением машины: заливка → рейс → машина → пост.
-export async function selectLoadingContext(client: PoolClient, tripId: string) {
-    const pourJob = await selectPourJobForAssignment(client, tripId);
+export async function lockTripForLoading(client: PoolClient, tripId: string) {
     const trip = optionalRow(
-        await selectTripForLoading.run({
-            tripId,
-        }, client),
+        await selectTripForLoading.run(
+            {
+                tripId,
+            },
+            client,
+        ),
         "SelectTripForLoading",
     );
     if (trip === undefined) return undefined;
+
     if (
-        pourJob === undefined || pourJob.id !== trip.pour_job_id ||
-        typeof trip.id !== "string" || typeof trip.status !== "string" ||
+        typeof trip.id !== "string" ||
+        typeof trip.status !== "string" ||
         (trip.vehicle_id !== null && typeof trip.vehicle_id !== "string") ||
         ![2, 4, 6, 8].includes(trip.planned_volume_m3 ?? 0) ||
         !(trip.planned_loading_start_at instanceof Date) ||
@@ -35,27 +40,36 @@ export async function selectLoadingContext(client: PoolClient, tripId: string) {
     ) {
         throw new QueryResultError("SelectTripForLoading");
     }
-    return {
-        trip,
-        pourJob,
-    };
+    return trip;
 }
 
-export async function selectLoadingVehicle(client: PoolClient, vehicleId: string) {
+export async function lockLoadingVehicle(
+    client: PoolClient,
+    vehicleId: string,
+) {
     const vehicle = requiredRow(
-        await selectLoadingVehicleQuery.run({
-            vehicleId,
-        }, client),
+        await selectLoadingVehicleQuery.run(
+            {
+                vehicleId,
+            },
+            client,
+        ),
         "SelectLoadingVehicle",
     );
-    if (vehicle.id !== vehicleId || typeof vehicle.vehicle_status !== "string") {
+    if (
+        vehicle.id !== vehicleId ||
+        typeof vehicle.vehicle_status !== "string"
+    ) {
         throw new QueryResultError("SelectLoadingVehicle");
     }
     return vehicle;
 }
 
-export async function lockLoadingPost(client: PoolClient) {
-    requiredRow(await lockLoadingPostQuery.run(undefined, client), "LockLoadingPost");
+export async function acquireLoadingQueueLock(client: PoolClient) {
+    requiredRow(
+        await acquireLoadingQueueLockQuery.run(undefined, client),
+        "AcquireLoadingQueueLock",
+    );
 }
 
 export async function selectLoadingQueue(client: PoolClient) {
@@ -65,7 +79,8 @@ export async function selectLoadingQueue(client: PoolClient) {
     );
     if (
         typeof queue.post_busy !== "boolean" ||
-        (queue.first_trip_id !== null && typeof queue.first_trip_id !== "string")
+        (queue.first_trip_id !== null &&
+            typeof queue.first_trip_id !== "string")
     ) {
         throw new QueryResultError("SelectLoadingQueue");
     }
@@ -74,20 +89,30 @@ export async function selectLoadingQueue(client: PoolClient) {
 
 export async function acceptLoading(client: PoolClient, tripId: string) {
     const saved = requiredRow(
-        await acceptTripForLoading.run({
-            tripId,
-        }, client),
+        await acceptTripForLoading.run(
+            {
+                tripId,
+            },
+            client,
+        ),
         "AcceptTripForLoading",
     );
     if (saved.id !== tripId) throw new QueryResultError("AcceptTripForLoading");
 }
 
-export async function startLoading(client: PoolClient, tripId: string, startedAt: string) {
+export async function startLoading(
+    client: PoolClient,
+    tripId: string,
+    startedAt: string,
+) {
     const saved = requiredRow(
-        await startTripLoading.run({
-            tripId,
-            startedAt,
-        }, client),
+        await startTripLoading.run(
+            {
+                tripId,
+                startedAt,
+            },
+            client,
+        ),
         "StartTripLoading",
     );
     if (
@@ -99,15 +124,23 @@ export async function startLoading(client: PoolClient, tripId: string, startedAt
     return saved.actual_loading_start_at;
 }
 
-export async function startPourLoading(client: PoolClient, pourJobId: string, startedAt: string) {
+export async function startPourLoading(
+    client: PoolClient,
+    pourJobId: string,
+    startedAt: string,
+) {
     const saved = requiredRow(
-        await startPourJobLoading.run({
-            pourJobId,
-            startedAt,
-        }, client),
+        await startPourJobLoading.run(
+            {
+                pourJobId,
+                startedAt,
+            },
+            client,
+        ),
         "StartPourJobLoading",
     );
-    if (saved.id !== pourJobId) throw new QueryResultError("StartPourJobLoading");
+    if (saved.id !== pourJobId)
+        throw new QueryResultError("StartPourJobLoading");
 }
 
 export async function finishLoading(
@@ -117,11 +150,14 @@ export async function finishLoading(
     departedAt: string,
 ) {
     const saved = requiredRow(
-        await finishTripLoading.run({
-            tripId,
-            loadedVolumeM3,
-            departedAt,
-        }, client),
+        await finishTripLoading.run(
+            {
+                tripId,
+                loadedVolumeM3,
+                departedAt,
+            },
+            client,
+        ),
         "FinishTripLoading",
     );
     if (

@@ -4,15 +4,15 @@ import {
     assignVehicleQuery,
     hasActiveTripForVehicle,
     selectAvailableVehicle,
-    selectTripById,
-    selectPourJobForAssignment,
+    lockTripById,
+    lockPourJobForTrip,
 } from "../trips.repository.js";
 import {
     AssignVehicleToTripOutcomeUnknownError,
     type AssignVehicleToTripFailureCode,
 } from "../trips.errors.js";
 import type { IAssignVehicleToTripResponse } from "../trips.schemas.js";
-import { lockLoadingPost } from "../loading.repository.js";
+import { acquireLoadingQueueLock } from "../loading.repository.js";
 
 type AssignVehicleToTripResult =
     | {
@@ -51,11 +51,8 @@ export const assignVehicleToTrip = async (
 
             // Общий порядок: заливка → рейс → машина. Смена статуса заливки
             // должна блокировать ту же строку до изменения связанных рейсов.
-            const pourJob = await selectPourJobForAssignment(
-                client,
-                tripId,
-            );
-            const trip = await selectTripById(client, tripId);
+            const pourJob = await lockPourJobForTrip(client, tripId);
+            const trip = await lockTripById(client, tripId);
 
             if (trip === undefined) {
                 await rollback(client);
@@ -127,7 +124,7 @@ export const assignVehicleToTrip = async (
                 continue;
             }
 
-            await lockLoadingPost(client);
+            await acquireLoadingQueueLock(client);
             await assignVehicleQuery(client, vehicleId, tripId);
 
             isCommitStarted = true;

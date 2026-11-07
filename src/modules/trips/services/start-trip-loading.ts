@@ -1,7 +1,9 @@
 import type { Pool } from "pg";
+import { QueryResultError } from "../../../db/query-result.js";
 import { rollback, RollbackError } from "../../../db/rollback.js";
+import { lockPourJobForTrip } from "../trips.repository.js";
 import {
-    selectLoadingContext, selectLoadingVehicle, lockLoadingPost,
+    lockTripForLoading, lockLoadingVehicle, acquireLoadingQueueLock,
     startLoading, startPourLoading,
 } from "../loading.repository.js";
 import { LoadingOutcomeUnknownError, type LoadingFailureCode } from "../loading.errors.js";
@@ -23,15 +25,18 @@ export async function startTripLoading(pool: Pool, tripId: string): Promise<Star
     let isCommitStarted = false;
     try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-        const context = await selectLoadingContext(client, tripId);
-        if (context === undefined) {
+        const pourJob = await lockPourJobForTrip(client, tripId);
+        const trip = await lockTripForLoading(client, tripId);
+        if (trip === undefined) {
             await rollback(client);
             return {
                 ok: false,
                 code: "NO_TRIP_FOUND",
             };
         }
-        const { trip, pourJob } = context;
+        if (pourJob === undefined || pourJob.id !== trip.pour_job_id) {
+            throw new QueryResultError("SelectTripForLoading");
+        }
         if (trip.status !== "LOADING") {
             await rollback(client);
             return {
@@ -53,7 +58,7 @@ export async function startTripLoading(pool: Pool, tripId: string): Promise<Star
                 code: "TRIP_HAS_NO_VEHICLE",
             };
         }
-        const vehicle = await selectLoadingVehicle(client, trip.vehicle_id);
+        const vehicle = await lockLoadingVehicle(client, trip.vehicle_id);
         if (vehicle.vehicle_status !== "operational") {
             await rollback(client);
             return {
@@ -68,7 +73,7 @@ export async function startTripLoading(pool: Pool, tripId: string): Promise<Star
                 code: "POUR_JOB_INVALID_STATUS",
             };
         }
-        await lockLoadingPost(client);
+        await acquireLoadingQueueLock(client);
         const startedAt = new Date().toISOString();
         const savedStart = await startLoading(client, tripId, startedAt);
         if (pourJob.status === "PLANNED") {

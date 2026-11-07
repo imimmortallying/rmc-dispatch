@@ -98,13 +98,16 @@ export const CREATE_TRIP_FAILURE_RESPONSES = {
 
 export type CreateTripFailureCode = keyof typeof CREATE_TRIP_FAILURE_RESPONSES;
 export type CreateTripFailureResponseBody =
-    (typeof CREATE_TRIP_FAILURE_RESPONSES)[CreateTripFailureCode]["body"] & { remaining_volume_m3?: string };
+    (typeof CREATE_TRIP_FAILURE_RESPONSES)[CreateTripFailureCode]["body"] & {
+        remaining_volume_m3?: string;
+    };
 
 export const CREATE_TRIP_OUTCOME_UNKNOWN_RESPONSE = {
     status: 500,
     body: {
         code: "TRIP_CREATION_OUTCOME_UNKNOWN",
-        message: "Не удалось подтвердить создание рейса. Проверьте рейсы заливки перед повтором",
+        message:
+            "Не удалось подтвердить создание рейса. Проверьте рейсы заливки перед повтором",
     },
 } as const;
 
@@ -122,7 +125,9 @@ export class CreateTripOutcomeUnknownError extends HttpError {
 
 export class RemainingVolumeResultError extends Error {
     constructor() {
-        super("Расчёт остатка заливки должен вернуть одну строку с объёмом и признаком fits");
+        super(
+            "Расчёт остатка заливки должен вернуть одну строку с объёмом и признаком fits",
+        );
         this.name = "RemainingVolumeResultError";
     }
 }

@@ -1,10 +1,18 @@
 import type { Pool } from "pg";
+import { QueryResultError } from "../../../db/query-result.js";
 import { rollback, RollbackError } from "../../../db/rollback.js";
+import { lockPourJobForTrip } from "../trips.repository.js";
 import {
-    selectLoadingContext, selectLoadingVehicle, lockLoadingPost,
-    selectLoadingQueue, acceptLoading,
+    lockTripForLoading,
+    lockLoadingVehicle,
+    acquireLoadingQueueLock,
+    selectLoadingQueue,
+    acceptLoading,
 } from "../loading.repository.js";
-import { LoadingOutcomeUnknownError, type LoadingFailureCode } from "../loading.errors.js";
+import {
+    LoadingOutcomeUnknownError,
+    type LoadingFailureCode,
+} from "../loading.errors.js";
 import type { AcceptLoadingResponse } from "../loading.schemas.js";
 
 type AcceptTripLoadingResult =
@@ -17,21 +25,28 @@ type AcceptTripLoadingResult =
           code: LoadingFailureCode;
       };
 
-export async function acceptTripLoading(pool: Pool, tripId: string): Promise<AcceptTripLoadingResult> {
+export async function acceptTripLoading(
+    pool: Pool,
+    tripId: string,
+): Promise<AcceptTripLoadingResult> {
     const client = await pool.connect();
     let destroyClient = false;
     let isCommitStarted = false;
     try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-        const context = await selectLoadingContext(client, tripId);
-        if (context === undefined) {
+
+        const pourJob = await lockPourJobForTrip(client, tripId);
+        const trip = await lockTripForLoading(client, tripId);
+        if (trip === undefined) {
             await rollback(client);
             return {
                 ok: false,
                 code: "NO_TRIP_FOUND",
             };
         }
-        const { trip, pourJob } = context;
+        if (pourJob === undefined || pourJob.id !== trip.pour_job_id) {
+            throw new QueryResultError("SelectTripForLoading");
+        }
         if (trip.status !== "PLANNED") {
             await rollback(client);
             return {
@@ -46,7 +61,7 @@ export async function acceptTripLoading(pool: Pool, tripId: string): Promise<Acc
                 code: "TRIP_HAS_NO_VEHICLE",
             };
         }
-        const vehicle = await selectLoadingVehicle(client, trip.vehicle_id);
+        const vehicle = await lockLoadingVehicle(client, trip.vehicle_id);
         if (vehicle.vehicle_status !== "operational") {
             await rollback(client);
             return {
@@ -61,7 +76,7 @@ export async function acceptTripLoading(pool: Pool, tripId: string): Promise<Acc
                 code: "POUR_JOB_INVALID_STATUS",
             };
         }
-        await lockLoadingPost(client);
+        await acquireLoadingQueueLock(client);
         const queue = await selectLoadingQueue(client);
         if (queue.first_trip_id !== tripId) {
             await rollback(client);
@@ -110,7 +125,10 @@ export async function acceptTripLoading(pool: Pool, tripId: string): Promise<Acc
             await rollback(client);
         } catch (rollbackError) {
             destroyClient = true;
-            throw new AggregateError([error, rollbackError], "Ошибка принятия рейса и отката");
+            throw new AggregateError(
+                [error, rollbackError],
+                "Ошибка принятия рейса и отката",
+            );
         }
         throw error;
     } finally {

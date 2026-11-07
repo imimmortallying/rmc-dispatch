@@ -59,7 +59,7 @@ export async function assignVehicleQuery(
     );
     requiredRow(rows, "AssignVehicleToTrip");
 }
-export async function selectTripById(client: PoolClient, tripId: string) {
+export async function lockTripById(client: PoolClient, tripId: string) {
     const rows = await selectTripByIdQuery.run(
         {
             tripId,
@@ -70,7 +70,7 @@ export async function selectTripById(client: PoolClient, tripId: string) {
     return trip;
 }
 
-export async function selectPourJobForAssignment(
+export async function lockPourJobForTrip(
     client: PoolClient,
     tripId: string,
 ) {
@@ -90,7 +90,7 @@ export async function selectPourJobForAssignment(
     return pourJob;
 }
 
-export async function selectPourJobById(client: PoolClient, pourJobId: string) {
+export async function lockPourJobById(client: PoolClient, pourJobId: string) {
     const rows = await selectPourJobByIdQuery.run(
         {
             pourJobId,

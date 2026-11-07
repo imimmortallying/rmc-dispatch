@@ -1,8 +1,20 @@
 import type { Pool } from "pg";
+import { QueryResultError } from "../../../db/query-result.js";
 import { rollback, RollbackError } from "../../../db/rollback.js";
-import { selectLoadingContext, lockLoadingPost, finishLoading } from "../loading.repository.js";
-import { LoadingOutcomeUnknownError, type LoadingFailureCode } from "../loading.errors.js";
-import type { FinishLoadingRequest, FinishLoadingResponse } from "../loading.schemas.js";
+import { lockPourJobForTrip } from "../trips.repository.js";
+import {
+    lockTripForLoading,
+    acquireLoadingQueueLock,
+    finishLoading,
+} from "../loading.repository.js";
+import {
+    LoadingOutcomeUnknownError,
+    type LoadingFailureCode,
+} from "../loading.errors.js";
+import type {
+    FinishLoadingRequest,
+    FinishLoadingResponse,
+} from "../loading.schemas.js";
 
 type FinishTripLoadingResult =
     | {
@@ -23,15 +35,18 @@ export async function finishTripLoading(
     let isCommitStarted = false;
     try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-        const context = await selectLoadingContext(client, input.trip_id);
-        if (context === undefined) {
+        const pourJob = await lockPourJobForTrip(client, input.trip_id);
+        const trip = await lockTripForLoading(client, input.trip_id);
+        if (trip === undefined) {
             await rollback(client);
             return {
                 ok: false,
                 code: "NO_TRIP_FOUND",
             };
         }
-        const { trip } = context;
+        if (pourJob === undefined || pourJob.id !== trip.pour_job_id) {
+            throw new QueryResultError("SelectTripForLoading");
+        }
         if (trip.status !== "LOADING") {
             await rollback(client);
             return {
@@ -53,6 +68,7 @@ export async function finishTripLoading(
                 code: "TRIP_HAS_NO_VEHICLE",
             };
         }
+
         if (input.loaded_volume_m3 > (trip.planned_volume_m3 ?? 0)) {
             await rollback(client);
             return {
@@ -60,9 +76,13 @@ export async function finishTripLoading(
                 code: "LOADED_VOLUME_EXCEEDS_PLANNED",
             };
         }
-        await lockLoadingPost(client);
+
+        await acquireLoadingQueueLock(client);
         const saved = await finishLoading(
-            client, input.trip_id, input.loaded_volume_m3, new Date().toISOString(),
+            client,
+            input.trip_id,
+            input.loaded_volume_m3,
+            new Date().toISOString(),
         );
         const result: FinishLoadingResponse = {
             trip_id: input.trip_id,
@@ -89,7 +109,10 @@ export async function finishTripLoading(
             await rollback(client);
         } catch (rollbackError) {
             destroyClient = true;
-            throw new AggregateError([error, rollbackError], "Ошибка завершения обслуживания и отката");
+            throw new AggregateError(
+                [error, rollbackError],
+                "Ошибка завершения обслуживания и отката",
+            );
         }
         throw error;
     } finally {
