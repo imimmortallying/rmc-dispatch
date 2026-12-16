@@ -15,7 +15,10 @@ export function buildApp() {
         logger: true,
         ajv: {
             onCreate: (ajv) => {
-                ajv.addFormat(POSITIVE_BIGINT_FORMAT_NAME, positiveBigintFormat);
+                ajv.addFormat(
+                    POSITIVE_BIGINT_FORMAT_NAME,
+                    positiveBigintFormat,
+                );
             },
         },
     });
